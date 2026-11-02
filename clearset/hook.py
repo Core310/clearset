@@ -60,6 +60,23 @@ def validate_file_syntax(target_file: Path) -> List[Dict[str, Any]]:
                 "source": "json",
             })
 
+    elif suffix in (".yml", ".yaml"):
+        try:
+            import yaml
+            with open(target_file, "r", encoding="utf-8") as f:
+                yaml.safe_load(f)
+        except ImportError:
+            pass
+        except Exception as e:
+            line_no = getattr(e, "problem_mark", None).line + 1 if hasattr(e, "problem_mark") and getattr(e, "problem_mark", None) else 1
+            col_no = getattr(e, "problem_mark", None).column + 1 if hasattr(e, "problem_mark") and getattr(e, "problem_mark", None) else 1
+            errors.append({
+                "line": line_no,
+                "column": col_no,
+                "message": f"YAMLError: {str(e)}",
+                "source": "yaml",
+            })
+
     elif suffix in (".sh", ".bash"):
         try:
             res = subprocess.run(
@@ -143,11 +160,14 @@ def main():
                         if isinstance(payload, dict):
                             from_hook = True
                             tool_call = payload.get("toolCall", {})
-                            tool_args = tool_call.get("args", {})
+                            tool_args = tool_call.get("args", {}) or payload.get("args", {}) or {}
                             target_file = (
-                                tool_args.get("TargetFile")
-                                or tool_args.get("file_path")
+                                tool_args.get("Path")
                                 or tool_args.get("path")
+                                or tool_args.get("TargetFile")
+                                or tool_args.get("file_path")
+                                or tool_args.get("filepath")
+                                or tool_args.get("file")
                             )
                             ws_paths = payload.get("workspacePaths", [])
                             if not ws and ws_paths:

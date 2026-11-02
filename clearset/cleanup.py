@@ -9,6 +9,7 @@ ClearSet Cleanup Tool (`cs-cleanup`) (grugbrain.dev principles)
 """
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from clearset.engine import get_cs_dir
 
@@ -190,6 +191,32 @@ def find_dead_symbols(workspace: Path, locked_files: Set[str]) -> List[Dict]:
     return dead
 
 
+def extract_refactor_candidates(file_path: Path) -> List[Dict[str, Any]]:
+    """Extract largest top-level classes and functions as refactoring targets."""
+    candidates: List[Dict[str, Any]] = []
+    if file_path.suffix.lower() == ".py":
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=str(file_path))
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    start = getattr(node, "lineno", 1)
+                    end = getattr(node, "end_lineno", start)
+                    span = end - start + 1
+                    kind = "class" if isinstance(node, ast.ClassDef) else "function"
+                    candidates.append({
+                        "name": node.name,
+                        "kind": kind,
+                        "line": start,
+                        "lines": span,
+                    })
+            candidates.sort(key=lambda x: x["lines"], reverse=True)
+        except Exception:
+            pass
+    return candidates
+
+
 def find_bloat(workspace: Path, max_lines: int = 500) -> List[Dict]:
     """Flag source files exceeding max line threshold (Grug: fear big file)."""
     bloat = []
@@ -209,8 +236,14 @@ def find_bloat(workspace: Path, max_lines: int = 500) -> List[Dict]:
                     with open(p, "r", encoding="utf-8", errors="ignore") as f:
                         lines = sum(1 for _ in f)
                     if lines > max_lines:
+                        candidates = extract_refactor_candidates(p)
                         bloat.append(
-                            {"id": f"B{len(bloat) + 1}", "file": rel, "lines": lines}
+                            {
+                                "id": f"B{len(bloat) + 1}",
+                                "file": rel,
+                                "lines": lines,
+                                "candidates": candidates[:5],
+                            }
                         )
                 except OSError:
                     continue
@@ -349,7 +382,10 @@ def cmd_scan(args: argparse.Namespace) -> None:
 
     print(f"\n--- [B] File Bloat Sentinel (>{args.max_lines} lines) ({len(bloat)}) ---")
     for b in bloat[:8]:
-        print(f"  [{b['id']}] {b['file']} ({b['lines']} lines)")
+        cand_str = ""
+        if b.get("candidates"):
+            cand_str = " | Targets: " + ", ".join(f"{c['kind']} {c['name']}() ({c['lines']}L)" for c in b["candidates"][:2])
+        print(f"  [{b['id']}] {b['file']} ({b['lines']} lines){cand_str}")
 
     print(f"\n--- [C] Cache & Temp Clutter ({len(clutter)}) ---")
     for c in clutter[:10]:
@@ -367,6 +403,47 @@ def cmd_scan(args: argparse.Namespace) -> None:
     print(
         "\nTo apply removals interactively: cs-cleanup apply --select C,D (or C1,D1,A1)"
     )
+
+    if getattr(args, "fail_on_bloat", False) and len(bloat) > 0:
+        print(
+            f"\n[BLOAT GATE FAILED]: {len(bloat)} files exceed {args.max_lines} lines threshold.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def cmd_bloat(args: argparse.Namespace) -> None:
+    ws = Path(args.workspace).resolve()
+    bloat = find_bloat(ws, args.max_lines)
+    if getattr(args, "json", False):
+        print(
+            json.dumps(
+                {
+                    "bloat_count": len(bloat),
+                    "max_lines": args.max_lines,
+                    "files": bloat,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"\n=== CLEARSET FILE BLOAT SENTINEL (>{args.max_lines} lines) ===")
+        if not bloat:
+            print(f"[SUCCESS] All files within modularity limits (<= {args.max_lines} lines).\n")
+        else:
+            print(f"[!] Found {len(bloat)} files exceeding {args.max_lines} lines:\n")
+            for b in bloat:
+                print(f"  - {b['file']} ({b['lines']} lines)")
+                if b.get("candidates"):
+                    print("    Top Refactoring Targets:")
+                    for c in b["candidates"]:
+                        print(
+                            f"      • {c['kind']} '{c['name']}' (lines {c['line']}-{c['line']+c['lines']-1}, {c['lines']} lines)"
+                        )
+                print()
+
+    if getattr(args, "fail_on_bloat", False) and len(bloat) > 0:
+        sys.exit(1)
 
 
 def cmd_apply(args: argparse.Namespace) -> None:
@@ -423,24 +500,51 @@ def cmd_apply(args: argparse.Namespace) -> None:
         print("\n[*] Invoking deterministic ruff styler/linter...")
         run_ruff(ws, check_only=args.dry_run)
 
-    print("\n[✓] Cleanup action completed.")
+    print("\n[SUCCESS] Cleanup action completed.")
 
 
 def main():
+    ws_parent = argparse.ArgumentParser(add_help=False)
+    ws_parent.add_argument("--workspace", "-w", default=".", help="Workspace path")
+
     parser = argparse.ArgumentParser(
-        description="ClearSet Cleanup (`cs-cleanup`): Grug-principled, swarm-aware codebase cleaner"
+        parents=[ws_parent],
+        description="ClearSet Cleanup (`cs-cleanup`): Grug-principled, swarm-aware codebase cleaner",
     )
-    parser.add_argument("--workspace", "-w", default=".", help="Workspace path")
     subparsers = parser.add_subparsers(dest="command")
 
     p_scan = subparsers.add_parser(
-        "scan", help="Scan codebase and blackboard for cleanup candidates"
+        "scan",
+        parents=[ws_parent],
+        help="Scan codebase and blackboard for cleanup candidates",
     )
     p_scan.add_argument(
         "--max-lines", type=int, default=500, help="Line threshold for bloat sentinel"
     )
+    p_scan.add_argument(
+        "--fail-on-bloat", action="store_true", help="Exit code 1 if bloat detected"
+    )
 
-    p_apply = subparsers.add_parser("apply", help="Selectively apply cleanup actions")
+    p_bloat = subparsers.add_parser(
+        "bloat",
+        parents=[ws_parent],
+        help="Analyze bloated files and extract candidate refactoring targets",
+    )
+    p_bloat.add_argument(
+        "--max-lines", type=int, default=500, help="Line threshold for bloat sentinel"
+    )
+    p_bloat.add_argument(
+        "--fail-on-bloat", action="store_true", help="Exit code 1 if bloat detected"
+    )
+    p_bloat.add_argument(
+        "--json", action="store_true", help="Output machine-readable JSON"
+    )
+
+    p_apply = subparsers.add_parser(
+        "apply",
+        parents=[ws_parent],
+        help="Selectively apply cleanup actions",
+    )
     p_apply.add_argument(
         "--select",
         "-s",
@@ -457,7 +561,9 @@ def main():
     )
 
     p_style = subparsers.add_parser(
-        "style", help="Run deterministic ruff format & unused import cleanup"
+        "style",
+        parents=[ws_parent],
+        help="Run deterministic ruff format & unused import cleanup",
     )
     p_style.add_argument(
         "paths", nargs="*", default=None, help="Specific files or directories to format"
@@ -473,6 +579,8 @@ def main():
         if not hasattr(args, "max_lines"):
             args.max_lines = 500
         cmd_scan(args)
+    elif args.command == "bloat":
+        cmd_bloat(args)
     elif args.command == "apply":
         cmd_apply(args)
     elif args.command == "style":

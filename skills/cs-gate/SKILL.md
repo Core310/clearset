@@ -17,6 +17,9 @@ The ClearSet Gate CLI is available in PATH as `cs-gate`:
 - **Execute Test Gate**:
   `cs-gate "pytest tests/test_auth.py" --milestone "M001" --phase "02" --task "t-2.1"`
 
+- **Execute Test Gate with Fast Auto-Rollback**:
+  `cs-gate "pytest tests/test_auth.py" --auto-rollback --max-failures 2`
+
 - **Machine-Readable JSON Output**:
   `cs-gate "pytest tests/test_auth.py" --json`
 

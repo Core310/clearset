@@ -205,11 +205,23 @@
     },
     "cs-gate": {
       "path": "~/.local/bin/cs-gate",
-      "description": "Deterministic test gate runner capturing exit codes and logging audit entries to cs_turns.db (--json supported)"
+      "description": "Deterministic test gate runner capturing exit codes, consecutive failures, and auto-rollback to cs_turns.db (--json supported)"
     },
     "cs-cleanup": {
       "path": "~/.local/bin/cs-cleanup",
-      "description": "Grug-principled dead AST symbol detector, bloat checker, and ruff styler"
+      "description": "Grug-principled dead AST symbol detector, bloat checker with refactoring target extraction, and ruff styler"
+    },
+    "cs-hook": {
+      "path": "~/.local/bin/cs-hook",
+      "description": "Post-edit syntax validation hook for Python, JSON, YAML, and Bash with automatic AST synchronization (--json supported)"
+    },
+    "cs-audit": {
+      "path": "~/.local/bin/cs-audit",
+      "description": "Deterministic code quality grader and Jupyter notebook execution & numerical alignment gate (--json supported)"
+    },
+    "cs-stagger": {
+      "path": "~/.local/bin/cs-stagger",
+      "description": "Human work commit staggerer & proof-of-work timeline engine"
     },
     "cs-mcp": {
       "path": "~/.local/bin/cs-mcp",

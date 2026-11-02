@@ -42,7 +42,9 @@ The ClearSet Cleanup (`cs-cleanup`) CLI is available in PATH as `cs-cleanup` or 
 `cta/bin/cs-cleanup`
 
 - **Scan Codebase & Blackboard**:
-  `cs-cleanup scan [--max-lines 500]`
+  `cs-cleanup scan [--max-lines 500] [--fail-on-bloat]`
+- **Analyze File Bloat & Extract Refactoring Targets**:
+  `cs-cleanup bloat [--max-lines 500] [--json]`
 - **Dry-Run Cleanup**:
   `cs-cleanup apply --select C,D --dry-run`
 - **Apply Selective Cleanup & Format**:

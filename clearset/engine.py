@@ -2421,9 +2421,9 @@ def main():
             print(json.dumps(res, indent=2))
             sys.exit(0 if res["passed"] else 1)
 
-        is_code = res.get("type") == "code"
+        target_type = res.get("type", "document")
         if args.verify:
-            if is_code:
+            if target_type == "code":
                 if res["passed"]:
                     print(
                         f"✓ [CODE QUALITY GATE]: PASSED (Score: {res['score']}/100, Functions: {res['metrics']['functions']}, Warnings: {len(res['warnings'])})"
@@ -2433,6 +2433,20 @@ def main():
                     print(
                         f"✗ [CODE QUALITY GATE]: BLOCKED (Score: {res['score']}/100, Issues: {len(res['issues'])})"
                     )
+                    sys.exit(1)
+            elif target_type == "notebook":
+                if res["passed"]:
+                    m = res["metrics"]
+                    print(
+                        f"✓ [NOTEBOOK AUDIT GATE]: PASSED (Score: {res['score']}/100, Cells: {m['code_cells']} code, Alignment: {m['aligned_numbers']}/{m['total_cited_numbers']} [{m['alignment_rate']*100:.1f}%], AI: {m['ai_probability']*100:.1f}%)"
+                    )
+                    sys.exit(0)
+                else:
+                    print(
+                        f"✗ [NOTEBOOK AUDIT GATE]: BLOCKED (Score: {res['score']}/100, Issues: {len(res['issues'])})"
+                    )
+                    for iss in res["issues"]:
+                        print(f"  ✗ {iss}")
                     sys.exit(1)
             else:
                 if res["passed"]:
@@ -2447,7 +2461,7 @@ def main():
                     sys.exit(1)
 
         print("==================================================================")
-        if is_code:
+        if target_type == "code":
             print(f"  CODE QUALITY GATE AUDIT REPORT: {res['verdict']}")
             print("==================================================================")
             print(f"Target:                 {res['target']}")
@@ -2469,6 +2483,38 @@ def main():
                 print(f"\nQuality Warnings ({len(res['warnings'])}):")
                 for w in res["warnings"]:
                     print(f"  ⚠ {w}")
+        elif target_type == "notebook":
+            print(f"  NOTEBOOK AUDIT REPORT: {res['verdict']}")
+            print("==================================================================")
+            print(f"Target:                 {res['target']}")
+            print(f"Composite Score:        {res['score']}/100 (Pass threshold: >= 70)")
+            print(f"Verdict:                {res['verdict']}")
+            print()
+            m = res["metrics"]
+            print("Execution & Alignment Metrics:")
+            print(f"  • Total Cells         : {m['total_cells']} ({m['code_cells']} code, {m['markdown_cells']} markdown)")
+            print(f"  • Unexecuted Cells    : {m['unexecuted_cells']}")
+            print(f"  • Runtime Errors      : {m['error_cells']}")
+            print(f"  • Cited Numbers       : {m['total_cited_numbers']}")
+            print(f"  • Aligned Numbers     : {m['aligned_numbers']} ({m['alignment_rate']*100:.1f}%)")
+            print()
+            print("Stylometric Metrics:")
+            print(f"  • AI Risk Probability : {m['ai_probability']*100:.1f}%")
+            print(f"  • Human Probability   : {m['human_probability']*100:.1f}%")
+            b = m["bucket_counts"]
+            print(f"  • Buckets             : 🟢 Green {b['GREEN']} | 🟡 Yellow {b['YELLOW']} | 🔴 Red {b['RED']}")
+            if res["issues"]:
+                print(f"\nBlocking Issues ({len(res['issues'])}):")
+                for iss in res["issues"]:
+                    print(f"  ✗ {iss}")
+            if res["warnings"]:
+                print(f"\nAlignment Warnings ({len(res['warnings'])}):")
+                for w in res["warnings"]:
+                    print(f"  ⚠ {w}")
+            if res.get("unaligned_citations"):
+                print("\nUnaligned Numerical Citations:")
+                for u in res["unaligned_citations"]:
+                    print(f"  • Cell {u['cell']}: '{u['number']}' in \"{u['line']}\"")
         else:
             print(f"  AI DEFENSE GATE AUDIT REPORT: {res['verdict']}")
             print("==================================================================")

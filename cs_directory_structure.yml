@@ -1,6 +1,6 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-10-25T06:23:16.914105+00:00Z'
+last_updated: '2026-11-02T19:25:32.494448+00:00Z'
 root: '.'
 
 directories:
@@ -11,7 +11,11 @@ directories:
   clearset/egg-info:
     layer: 'general'
     tags: []
-    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/PKG-INFO", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/SOURCES.txt"]
+    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/PKG-INFO"]
+  skills/canvas-submit:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/canvas-submit/SKILL.md"]
   skills/cs-audit:
     layer: 'general'
     tags: []
@@ -19,7 +23,7 @@ directories:
   skills/cs-cleanup:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-cleanup/SKILL.md", "skills/cs-cleanup/README.md"]
+    primary_files: ["skills/cs-cleanup/README.md", "skills/cs-cleanup/SKILL.md"]
   skills/cs-clear:
     layer: 'general'
     tags: []
@@ -39,7 +43,11 @@ directories:
   skills/cs-gate:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-gate/SKILL.md", "skills/cs-gate/README.md"]
+    primary_files: ["skills/cs-gate/README.md", "skills/cs-gate/SKILL.md"]
+  skills/cs-hook:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/cs-hook/SKILL.md"]
   skills/cs-init:
     layer: 'general'
     tags: []
@@ -60,6 +68,10 @@ directories:
     layer: 'general'
     tags: []
     primary_files: ["skills/cs-mapper/examples/incremental_mapping_example.md"]
+  skills/cs-notebook:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/cs-notebook/SKILL.md"]
   skills/cs-planner:
     layer: 'general'
     tags: []

@@ -363,6 +363,92 @@ class MathEngine:
         self.assertEqual(cli_out["status"], "ok")
         self.assertEqual(cli_out["next_todo"], "CLI test verification")
 
+    def test_hook_syntax_validation(self):
+        from clearset.hook import validate_file_syntax, run_post_edit_hook
+
+        # Valid python file
+        valid_py = self.workspace / "valid.py"
+        valid_py.write_text("x = 10\ndef foo(): return x * 2\n", encoding="utf-8")
+        errors = validate_file_syntax(valid_py)
+        self.assertEqual(len(errors), 0)
+
+        # Invalid python file
+        bad_py = self.workspace / "bad.py"
+        bad_py.write_text("def foo( broken\n", encoding="utf-8")
+        errors = validate_file_syntax(bad_py)
+        self.assertGreater(len(errors), 0)
+        self.assertIn("SyntaxError", errors[0]["message"])
+
+        # Invalid json file
+        bad_json = self.workspace / "bad.json"
+        bad_json.write_text("{ unquoted: true }", encoding="utf-8")
+        errors = validate_file_syntax(bad_json)
+        self.assertGreater(len(errors), 0)
+        self.assertEqual(errors[0]["source"], "json")
+
+    def test_gate_consecutive_failures_and_rollback(self):
+        from clearset.gate import (
+            get_consecutive_gate_failures,
+            run_verification_gate,
+            perform_safe_rollback,
+        )
+
+        turns_db = cs.get_turns_db_path(self.workspace)
+        cs.init_turns_db(turns_db)
+
+        # Initially 0 consecutive failures
+        self.assertEqual(get_consecutive_gate_failures(self.workspace), 0)
+
+        # Run 1st failing gate
+        res1 = run_verification_gate(
+            workspace=self.workspace,
+            command_str="false",
+            record_to_db=True,
+            auto_rollback=True,
+            max_consecutive_failures=2,
+        )
+        self.assertFalse(res1["passed"])
+        self.assertEqual(res1["consecutive_failures"], 1)
+        self.assertFalse(res1["rollback_triggered"])
+
+        # Run 2nd failing gate (should trigger auto-rollback logic)
+        res2 = run_verification_gate(
+            workspace=self.workspace,
+            command_str="false",
+            record_to_db=True,
+            auto_rollback=True,
+            max_consecutive_failures=2,
+        )
+        self.assertFalse(res2["passed"])
+        self.assertEqual(res2["consecutive_failures"], 2)
+
+    def test_cleanup_bloat_and_refactor_candidates(self):
+        from clearset.cleanup import find_bloat, extract_refactor_candidates
+
+        # Create a file exceeding threshold
+        bloat_file = self.workspace / "bloat_sample.py"
+        lines = [
+            "class HeavyService:\n",
+            "    def compute(self):\n",
+        ]
+        for i in range(50):
+            lines.append(f"        val_{i} = {i} * 2\n")
+        lines.append("    def post(self):\n")
+        for i in range(60):
+            lines.append(f"        item_{i} = {i} + 1\n")
+
+        bloat_file.write_text("".join(lines), encoding="utf-8")
+
+        candidates = extract_refactor_candidates(bloat_file)
+        self.assertGreater(len(candidates), 0)
+        self.assertEqual(candidates[0]["name"], "HeavyService")
+        self.assertEqual(candidates[0]["kind"], "class")
+
+        bloat_list = find_bloat(self.workspace, max_lines=40)
+        self.assertGreaterEqual(len(bloat_list), 1)
+        self.assertIn("bloat_sample.py", bloat_list[0]["file"])
+        self.assertGreater(len(bloat_list[0]["candidates"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -50,15 +50,18 @@ git clone https://github.com/Core310/clearset.git ~/.local/share/clearset
 ~/.local/share/clearset/install.sh
 ```
 
-This installs six CLI wrappers into `~/.local/bin/`:
+This installs nine CLI wrappers into `~/.local/bin/`:
 - `cs` — Core lifecycle engine (init, map, query, plan, swarm, checkpoint, clear, resume)
 - `cs-fetch` — Token-budgeted code, symbol, and outline retriever
 - `cs-sync` — Git-diff AST auto-synchronizer
-- `cs-gate` — Deterministic test runner and SQLite turn audit gate
-- `cs-cleanup` — AST bloat, dead code, and cache cleaner
+- `cs-gate` — Deterministic test runner, failure tracking, and fast git auto-rollback
+- `cs-cleanup` — AST dead symbol scanner, bloat sentinel with target extraction, and ruff styler
+- `cs-hook` — Post-edit syntax validator (Python, JSON, YAML, Bash) and AST auto-sync hook
+- `cs-audit` — Code quality grader and Jupyter notebook execution & numerical alignment gate
+- `cs-stagger` — Proof-of-work human commit timeline engine
 - `cs-mcp` — Model Context Protocol (MCP) JSON-RPC stdio server
 
-Legacy symlinks (`cta`, `cta-fetch`, `cta-cleanup`) are also created for backward compatibility.
+Legacy symlinks (`cta`, `cta-fetch`, `cta-gate`, `cta-cleanup`, `cta-hook`, `cta-audit`, `cta-stagger`) are also created for backward compatibility.
 
 ---
 
@@ -98,14 +101,48 @@ cs-sync --json
 ```
 Uses `git diff` against the last mapped commit to re-parse only modified files, prune deleted symbols, and update index files.
 
-### 4. Verification Gate (`cs-gate`)
+### 4. Verification Gate & Auto-Rollback (`cs-gate`)
 Runs compiler, linter, or test commands, captures return codes, and records the run in `cs_turns.db`:
 
 ```bash
-cs-gate --milestone "M001" --phase "01" --task "1.1" -- "pytest tests/"
+# Standard verification gate
+cs-gate "pytest tests/" --milestone "M001" --phase "01" --task "1.1"
+
+# Verification gate with fast auto-rollback on 2 consecutive failures
+cs-gate "pytest tests/" --auto-rollback --max-failures 2
+```
+When consecutive failures hit the threshold, `cs-gate` safely backs up the uncommitted diff to `.cs/rollback_backups/` and rolls back dirty changes via `git checkout -- .` to prevent prompt and patch spiraling.
+
+### 5. Bloat Sentinel & Refactoring Extraction (`cs-cleanup`)
+Flags bloated files (>500 lines) and extracts top refactoring candidates using Python AST:
+
+```bash
+# Scan and identify candidate classes/functions for extraction
+cs-cleanup bloat --max-lines 500
+
+# Enforce bloat as a deterministic gate (exit code 1 if bloat found)
+cs-cleanup scan --fail-on-bloat
 ```
 
-### 5. Checkpoint, Clear & Resume
+### 6. Post-Edit Syntax Hook (`cs-hook`)
+Validates syntax immediately after file modifications (Python AST, JSON, YAML, Bash) and automatically syncs the codebase AST index:
+
+```bash
+cs-hook src/server.py --json
+```
+
+### 7. Code Quality & Notebook Audit (`cs-audit`)
+Adversarial code auditor inspecting syntax, dead symbols, nesting depth, and Jupyter notebook cell execution & numerical alignment:
+
+```bash
+# Code quality audit
+cs audit src/engine.py --verify
+
+# Notebook execution hygiene and numerical alignment audit
+cs audit assignments/Project_2.ipynb --verify
+```
+
+### 8. Checkpoint, Clear & Resume
 Before clearing the context window:
 
 ```bash
@@ -210,13 +247,13 @@ cs swarm-report --task-id "t-1" --status "PASSED" --exit-code 0
 
 ## ClearSet Skills
 
-The repository includes 11 agent skills:
+The repository includes 16 agent skills:
 
 | Skill | Role | Key Command |
 | :--- | :--- | :--- |
 | **`cs-init`** | Workspace & database initializer | `cs init --json` |
 | **`cs-sync`** | Deterministic git-diff AST auto-synchronizer | `cs-sync --json` |
-| **`cs-gate`** | Deterministic verification test gate | `cs-gate "pytest tests/"` |
+| **`cs-gate`** | Deterministic test runner with auto-rollback | `cs-gate "pytest tests/" --auto-rollback` |
 | **`cs-mapper`** | Incremental AST symbol extraction & relationship grapher | `cs map --incremental` |
 | **`cs-query`** | Token-budgeted SQLite RAG & call-graph retriever | `cs-fetch symbol`, `outline`, `slice` |
 | **`cs-planner`** | Spec-driven hierarchy engine (Milestones -> Phases -> Tasks) | `cs log-learning --kind decision` |
@@ -224,7 +261,12 @@ The repository includes 11 agent skills:
 | **`cs-clear`** | State checkpointing and context reset generator | `cs clear` |
 | **`cs-resume`** | Instant session restoration after `/clear` | `cs resume` |
 | **`cs-swarm`** | Blackboard-gated multi-agent coordinator | `cs swarm-dispatch`, `cs swarm-claim` |
-| **`cs-cleanup`** | AST dead symbol detection and ruff styler | `cs-cleanup scan`, `apply` |
+| **`cs-cleanup`** | AST dead symbol scanner & bloat refactor extractor | `cs-cleanup scan`, `bloat` |
+| **`cs-hook`** | Post-edit syntax linter & automatic AST index synchronizer | `cs-hook <file>` |
+| **`cs-audit`** | Deterministic code quality grader & AI stylometric gate | `cs audit <file> --verify` |
+| **`cs-notebook`**| Jupyter notebook execution & numerical alignment gate | `cs audit <notebook.ipynb> --verify` |
+| **`cs-stagger`** | Proof-of-work human commit timeline engine | `cs-stagger --plan` |
+| **`canvas-submit`** | Pre-submission numerical gate & Canvas REST API uploader | `canvas-submit submit <file>` |
 
 ---
 

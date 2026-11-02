@@ -16,6 +16,7 @@ The ClearSet Audit CLI is available in PATH as `cs audit` and `cs-audit`:
 
 - **Code**: Audit a code file for quality, AST bloat, and syntax via `cs audit src/engine.py`
 - **Verification**: Run quiet gatekeeper verification (exit 0 on pass, 1 on block) via `cs audit src/engine.py --verify`
+- **Notebook**: Audit a Jupyter notebook for execution completeness, numerical alignment, and AI defense via `cs audit notebook.ipynb --verify`
 - **Documentation**: Audit documentation or project deliverables via `cs audit README.md --verify`
 - **JSON**: Output machine-readable JSON via `cs audit src/engine.py --json`
 - **Database**: Skip database logging via `cs audit src/engine.py --no-db`
@@ -31,5 +32,16 @@ cs audit src/calculator.py --verify
 Output:
 ```text
 ✓ [CODE QUALITY GATE]: PASSED (Score: 95/100, Functions: 4, Warnings: 0)
+```
+
+### Example: Notebook Numerical Alignment Gate
+Agent Situation: An academic Jupyter notebook deliverable was generated; audit execution state and ensure all numbers in markdown match code outputs.
+Command:
+```bash
+cs audit assignments/Project_2.ipynb --verify
+```
+Output:
+```text
+✓ [NOTEBOOK AUDIT GATE]: PASSED (Score: 100/100, Cells: 20 code, Alignment: 222/222 [100.0%], AI: 2.0%)
 ```
 </examples>
