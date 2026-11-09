@@ -22,8 +22,10 @@ if [ -d ".git" ]; then
   fi
 fi
 
-# 2. Run installer to refresh binaries and skills
+# 2. Sync standalone skill scripts and run installer to refresh binaries and skills
 echo "Refreshing CLI binaries and skills..."
+cp -f "${REPO_ROOT}/clearset/engine.py" "${REPO_ROOT}/skills/cs-init/scripts/cs_engine.py"
+cp -f "${REPO_ROOT}/clearset/fetch.py" "${REPO_ROOT}/skills/cs-init/scripts/cs_fetch.py"
 "${REPO_ROOT}/install.sh" --install
 
 # 3. Refresh Python editable package

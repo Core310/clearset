@@ -64,8 +64,9 @@ install_cs() {
   CS_HOOK="${REPO_ROOT}/bin/cs_hook.py"
   CS_AUDIT="${REPO_ROOT}/bin/cs_audit.py"
   CS_STAGGER="${REPO_ROOT}/bin/cs_stagger.py"
+  CS_RESEARCH="${REPO_ROOT}/bin/cs_research.py"
 
-  chmod +x "${CS_ENGINE}" "${CS_FETCH}" "${CS_CLEANUP}" "${CS_SYNC}" "${CS_GATE}" "${CS_MCP}" "${CS_HOOK}" "${CS_AUDIT}" "${CS_STAGGER}"
+  chmod +x "${CS_ENGINE}" "${CS_FETCH}" "${CS_CLEANUP}" "${CS_SYNC}" "${CS_GATE}" "${CS_MCP}" "${CS_HOOK}" "${CS_AUDIT}" "${CS_STAGGER}" "${CS_RESEARCH}"
 
   # 1. Create executable wrapper for cs in ~/.local/bin
   cat <<WRAPPER > "${BIN_DIR}/cs"
@@ -139,7 +140,15 @@ exec python3 "${CS_STAGGER}" "\$@"
 WRAPPER
   chmod +x "${BIN_DIR}/cs-stagger"
 
-  # 9. Backward-compatible aliases for legacy cta commands
+  # 9. Create executable wrapper for cs-research in ~/.local/bin
+  cat <<WRAPPER > "${BIN_DIR}/cs-research"
+#!/usr/bin/env bash
+export PYTHONPATH="${REPO_ROOT}:\${PYTHONPATH:-}"
+exec python3 "${CS_RESEARCH}" "\$@"
+WRAPPER
+  chmod +x "${BIN_DIR}/cs-research"
+
+  # 10. Backward-compatible aliases for legacy cta commands
   ln -sf "${BIN_DIR}/cs" "${BIN_DIR}/cta"
   ln -sf "${BIN_DIR}/cs-fetch" "${BIN_DIR}/cta-fetch"
   ln -sf "${BIN_DIR}/cs-cleanup" "${BIN_DIR}/cta-cleanup"
@@ -147,18 +156,20 @@ WRAPPER
   ln -sf "${BIN_DIR}/cs-hook" "${BIN_DIR}/cta-hook"
   ln -sf "${BIN_DIR}/cs-audit" "${BIN_DIR}/cta-audit"
   ln -sf "${BIN_DIR}/cs-stagger" "${BIN_DIR}/cta-stagger"
+  ln -sf "${BIN_DIR}/cs-research" "${BIN_DIR}/cta-research"
 
   echo "Installed CLI binaries into ${BIN_DIR}:"
-  echo "  - cs         (primary state engine)"
-  echo "  - cs-fetch   (token-efficient retrieval)"
-  echo "  - cs-sync    (deterministic git-diff auto-sync)"
-  echo "  - cs-gate    (deterministic test runner & audit gate)"
-  echo "  - cs-cleanup (grug-principled codebase hygiene)"
-  echo "  - cs-mcp     (standard Model Context Protocol server)"
-  echo "  - cs-hook    (post-edit syntax linter & auto-sync hook)"
-  echo "  - cs-audit   (deterministic anti-AI defense & stylometric gate)"
-  echo "  - cs-stagger (human proof-of-work commit timeline engine)"
-  echo "  - cta, cta-fetch, cta-gate, cta-cleanup, cta-hook, cta-audit, cta-stagger (backward-compatible aliases)"
+  echo "  - cs          (primary state engine)"
+  echo "  - cs-fetch    (token-efficient retrieval)"
+  echo "  - cs-sync     (deterministic git-diff auto-sync)"
+  echo "  - cs-gate     (deterministic test runner & audit gate)"
+  echo "  - cs-cleanup  (grug-principled codebase hygiene)"
+  echo "  - cs-mcp      (standard Model Context Protocol server)"
+  echo "  - cs-hook     (post-edit syntax linter & auto-sync hook)"
+  echo "  - cs-audit    (deterministic anti-AI defense & stylometric gate)"
+  echo "  - cs-stagger  (human proof-of-work commit timeline engine)"
+  echo "  - cs-research (academic literature & Gemini Deep Research engine)"
+  echo "  - cta, cta-fetch, cta-gate, cta-cleanup, cta-hook, cta-audit, cta-stagger, cta-research (backward-compatible aliases)"
 
   # 5. Link skills safely
   for skill_dir in "${REPO_ROOT}/skills"/*; do

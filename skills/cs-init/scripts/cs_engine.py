@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -23,6 +24,7 @@ CODEBASE_DB_NAME = "cs_codebase.db"
 CODEBASE_INDEX_YML = "cs_codebase_index.yml"
 DIR_STRUCTURE_YML = "cs_directory_structure.yml"
 RESUME_FILE = "RESUME HERE.md"
+CONTINUE_FILE = ".continue-here"
 
 IGNORED_DIRS = {
     ".git",
@@ -58,6 +60,8 @@ IGNORED_DIRS = {
     "BT_backup",
     "kcef",
     "assets",
+    "jetbrains",
+    "trash",
 }
 
 IGNORED_EXTENSIONS = {
@@ -221,9 +225,15 @@ def init_turns_db(db_path: Path) -> None:
         traceback_log TEXT,
         summary TEXT,
         completed_at TEXT,
+        worktree_path TEXT,
         FOREIGN KEY(run_id) REFERENCES swarm_runs(run_id) ON DELETE CASCADE
     );
     """)
+
+    try:
+        cur.execute("ALTER TABLE swarm_tasks ADD COLUMN worktree_path TEXT;")
+    except sqlite3.OperationalError:
+        pass
 
     cur.execute("""
     CREATE TABLE IF NOT EXISTS swarm_messages (
@@ -926,15 +936,18 @@ def map_codebase(workspace: Path, incremental: bool = False) -> Dict[str, Any]:
 
     cur.execute("SELECT file_path FROM files")
     db_files = [r[0] for r in cur.fetchall()]
-    for db_f in db_files:
-        if db_f not in current_rel_paths:
-            cur.execute("DELETE FROM files WHERE file_path = ?", (db_f,))
-            cur.execute("DELETE FROM symbols WHERE file_path = ?", (db_f,))
-            cur.execute("DELETE FROM relationships WHERE source_id = ?", (db_f,))
-            cur.execute("DELETE FROM tags WHERE target_id = ?", (db_f,))
-            cur.execute("DELETE FROM codebase_fts WHERE file_path = ?", (db_f,))
-            cur.execute("DELETE FROM git_tracker WHERE file_path = ?", (db_f,))
-            stats["deleted"] += 1
+    stale_files = [f for f in db_files if f not in current_rel_paths]
+    if stale_files:
+        cur.execute("CREATE TEMP TABLE stale_paths (path TEXT PRIMARY KEY)")
+        cur.executemany("INSERT OR IGNORE INTO stale_paths VALUES (?)", [(f,) for f in stale_files])
+        cur.execute("DELETE FROM files WHERE file_path IN (SELECT path FROM stale_paths)")
+        cur.execute("DELETE FROM symbols WHERE file_path IN (SELECT path FROM stale_paths)")
+        cur.execute("DELETE FROM relationships WHERE source_id IN (SELECT path FROM stale_paths)")
+        cur.execute("DELETE FROM tags WHERE target_id IN (SELECT path FROM stale_paths)")
+        cur.execute("DELETE FROM codebase_fts WHERE file_path IN (SELECT path FROM stale_paths)")
+        cur.execute("DELETE FROM git_tracker WHERE file_path IN (SELECT path FROM stale_paths)")
+        cur.execute("DROP TABLE stale_paths")
+        stats["deleted"] = len(stale_files)
 
     conn.commit()
     conn.close()
@@ -1323,6 +1336,144 @@ def load_resume_state(workspace: Path) -> Dict[str, Any]:
     }
 
 
+def parse_continue_here(continue_file: Path) -> Dict[str, str]:
+    state: Dict[str, str] = {}
+    if not continue_file.exists():
+        return state
+    try:
+        content = continue_file.read_text(encoding="utf-8")
+        for line in content.splitlines():
+            line = line.strip()
+            m = re.match(r"^[-*]\s+\*\*([A-Za-z0-9_\- ]+)\*\*:\s*(.*)$", line)
+            if m:
+                key = m.group(1).strip().lower()
+                val = m.group(2).strip()
+                if "milestone" in key:
+                    state["milestone"] = val
+                elif "sub-phase" in key or "task" in key:
+                    state["task"] = val
+                elif "phase" in key:
+                    state["phase"] = val
+                elif "next" in key or "exact" in key:
+                    state["next_todo"] = val
+    except Exception:
+        pass
+    return state
+
+
+def get_latest_checkpoint(workspace: Path) -> Dict[str, str]:
+    state: Dict[str, str] = {}
+    turns_db = get_turns_db_path(workspace)
+    if not turns_db.exists():
+        return state
+    try:
+        conn = sqlite3.connect(turns_db)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT milestone, phase, task, next_todo FROM checkpoints ORDER BY id DESC LIMIT 1"
+        )
+        row = cur.fetchone()
+        conn.close()
+        if row:
+            if row[0]:
+                state["milestone"] = str(row[0])
+            if row[1]:
+                state["phase"] = str(row[1])
+            if row[2]:
+                state["task"] = str(row[2])
+            if row[3]:
+                state["next_todo"] = str(row[3])
+    except Exception:
+        pass
+    return state
+
+
+def clear_workspace(
+    workspace: Path,
+    milestone: Optional[str] = None,
+    phase: Optional[str] = None,
+    task: Optional[str] = None,
+    next_todo: Optional[str] = None,
+) -> Dict[str, Any]:
+    continue_file = workspace / CONTINUE_FILE
+    parsed_continue = parse_continue_here(continue_file)
+    db_checkpoint = get_latest_checkpoint(workspace)
+
+    final_milestone = (
+        milestone
+        or parsed_continue.get("milestone")
+        or db_checkpoint.get("milestone")
+        or "M001"
+    )
+    final_phase = (
+        phase
+        or parsed_continue.get("phase")
+        or db_checkpoint.get("phase")
+        or "Phase 1"
+    )
+    final_task = (
+        task
+        or parsed_continue.get("task")
+        or db_checkpoint.get("task")
+        or "Task 1"
+    )
+    final_next = (
+        next_todo
+        or parsed_continue.get("next_todo")
+        or db_checkpoint.get("next_todo")
+        or "Resume execution on next pending task"
+    )
+
+    codebase_db = get_codebase_db_path(workspace)
+    incremental = codebase_db.exists()
+    map_stats = map_codebase(workspace, incremental=incremental)
+
+    # Log turn action recording context checkpoint
+    log_turn_action(
+        workspace=workspace,
+        session_id="checkpoint",
+        milestone=final_milestone,
+        phase=final_phase,
+        task=final_task,
+        action_type="CHECKPOINT",
+        description=f"Context cleared and checkpointed: {final_next}",
+        status="SUCCESS",
+        files=[CONTINUE_FILE, RESUME_FILE],
+        summary="Codebase synced and execution checkpoint generated.",
+    )
+
+    resume_path = create_checkpoint(
+        workspace=workspace,
+        milestone=final_milestone,
+        phase=final_phase,
+        task=final_task,
+        next_todo=final_next,
+    )
+
+    continue_lines = [
+        "# RESUME HERE",
+        "",
+        f"- **MILESTONE**: {final_milestone}",
+        f"- **Phase**: {final_phase}",
+        f"- **Sub-phase**: {final_task}",
+        f"- **Next**: {final_next}",
+        "",
+    ]
+    continue_file.write_text("\n".join(continue_lines), encoding="utf-8")
+
+    return {
+        "status": "ok",
+        "milestone": final_milestone,
+        "phase": final_phase,
+        "task": final_task,
+        "next_todo": final_next,
+        "resume_file": str(resume_path),
+        "continue_here_file": str(continue_file),
+        "stats": map_stats,
+        "message": "Workspace checkpointed successfully. Safe to execute /clear.",
+    }
+
+
 # -----------------------------------------------------------------------------
 # Swarm Blackboard & Coordination Engine
 # -----------------------------------------------------------------------------
@@ -1407,6 +1558,7 @@ def swarm_claim(
     worker_id: str,
     run_id: Optional[str] = None,
     role: Optional[str] = None,
+    worktree: bool = False,
 ) -> Optional[Dict[str, Any]]:
     turns_db = get_turns_db_path(workspace)
     init_turns_db(turns_db)
@@ -1441,13 +1593,62 @@ def swarm_claim(
     task_id = task_dict["task_id"]
     ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
 
+    worktree_path_str: Optional[str] = None
+    worktree_branch: Optional[str] = None
+
+    if worktree:
+        try:
+            chk = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"],
+                cwd=str(workspace),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            is_git = chk.returncode == 0 and chk.stdout.strip() == "true"
+        except Exception:
+            is_git = False
+
+        if is_git:
+            cs_dir = get_cs_dir(workspace)
+            wt_base = cs_dir / "worktrees"
+            wt_base.mkdir(parents=True, exist_ok=True)
+            wt_target = wt_base / task_id
+            branch = f"swarm/{task_id}"
+
+            if wt_target.exists():
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(wt_target)],
+                    cwd=str(workspace),
+                    capture_output=True,
+                )
+                if wt_target.exists():
+                    import shutil
+                    shutil.rmtree(str(wt_target), ignore_errors=True)
+
+            subprocess.run(
+                ["git", "branch", "-D", branch],
+                cwd=str(workspace),
+                capture_output=True,
+            )
+
+            wt_res = subprocess.run(
+                ["git", "worktree", "add", "-b", branch, str(wt_target), "HEAD"],
+                cwd=str(workspace),
+                capture_output=True,
+                text=True,
+            )
+            if wt_res.returncode == 0:
+                worktree_path_str = str(wt_target)
+                worktree_branch = branch
+
     cur.execute(
         """
     UPDATE swarm_tasks
-    SET status = 'CLAIMED', claimed_by = ?, claimed_at = ?, attempt_count = attempt_count + 1
+    SET status = 'CLAIMED', claimed_by = ?, claimed_at = ?, attempt_count = attempt_count + 1, worktree_path = ?
     WHERE task_id = ?
     """,
-        (worker_id, ts, task_id),
+        (worker_id, ts, worktree_path_str, task_id),
     )
 
     conn.commit()
@@ -1459,6 +1660,9 @@ def swarm_claim(
     task_dict["attempt_count"] += 1
     task_dict["target_files"] = json.loads(task_dict["target_files"] or "[]")
     task_dict["target_symbols"] = json.loads(task_dict["target_symbols"] or "[]")
+    if worktree_path_str:
+        task_dict["worktree_path"] = worktree_path_str
+        task_dict["worktree_branch"] = worktree_branch
     return task_dict
 
 
@@ -1470,6 +1674,8 @@ def swarm_report(
     summary: str = "",
     traceback: str = "",
     files: Optional[List[str]] = None,
+    merge: bool = False,
+    teardown: bool = True,
 ) -> Dict[str, Any]:
     turns_db = get_turns_db_path(workspace)
     init_turns_db(turns_db)
@@ -1479,7 +1685,7 @@ def swarm_report(
     cur = conn.cursor()
 
     cur.execute(
-        "SELECT task_id, run_id, title, role, attempt_count, max_retries FROM swarm_tasks WHERE task_id = ?",
+        "SELECT task_id, run_id, title, role, attempt_count, max_retries, worktree_path FROM swarm_tasks WHERE task_id = ?",
         (task_id,),
     )
     task_row = cur.fetchone()
@@ -1493,6 +1699,15 @@ def swarm_report(
     ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
     files_list = files or []
 
+    wt_path_str: Optional[str] = None
+    try:
+        wt_path_str = task_row["worktree_path"]
+    except (IndexError, KeyError):
+        pass
+
+    branch_name = f"swarm/{task_id}"
+    merge_status = "none"
+
     cur.execute("SELECT milestone, phase FROM swarm_runs WHERE run_id = ?", (run_id,))
     run_row = cur.fetchone()
     milestone = run_row["milestone"] if run_row else "M001"
@@ -1500,10 +1715,50 @@ def swarm_report(
 
     normalized_status = status.upper()
     if normalized_status == "PASSED":
+        if wt_path_str and merge:
+            merge_res = subprocess.run(
+                [
+                    "git",
+                    "merge",
+                    "--no-ff",
+                    branch_name,
+                    "-m",
+                    f"Merge swarm task {task_id}: {task_row['title']}",
+                ],
+                cwd=str(workspace),
+                capture_output=True,
+                text=True,
+            )
+            if merge_res.returncode == 0:
+                merge_status = "merged"
+            else:
+                subprocess.run(["git", "merge", "--abort"], cwd=str(workspace), capture_output=True)
+                merge_status = f"conflict: {merge_res.stderr.strip()}"
+
+        if wt_path_str and teardown:
+            wt_dir = Path(wt_path_str)
+            if wt_dir.exists():
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(wt_dir)],
+                    cwd=str(workspace),
+                    capture_output=True,
+                )
+                if wt_dir.exists():
+                    import shutil
+                    shutil.rmtree(str(wt_dir), ignore_errors=True)
+            subprocess.run(["git", "worktree", "prune"], cwd=str(workspace), capture_output=True)
+
+            if merge_status == "merged" or not merge:
+                subprocess.run(
+                    ["git", "branch", "-D", branch_name],
+                    cwd=str(workspace),
+                    capture_output=True,
+                )
+
         cur.execute(
             """
         UPDATE swarm_tasks
-        SET status = 'PASSED', exit_code = ?, summary = ?, completed_at = ?
+        SET status = 'PASSED', exit_code = ?, summary = ?, completed_at = ?, worktree_path = NULL
         WHERE task_id = ?
         """,
             (exit_code, summary, ts, task_id),
@@ -1544,11 +1799,24 @@ def swarm_report(
 
         final_state = "PASSED"
     else:
+        if wt_path_str and teardown:
+            wt_dir = Path(wt_path_str)
+            if wt_dir.exists():
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(wt_dir)],
+                    cwd=str(workspace),
+                    capture_output=True,
+                )
+                if wt_dir.exists():
+                    import shutil
+                    shutil.rmtree(str(wt_dir), ignore_errors=True)
+            subprocess.run(["git", "worktree", "prune"], cwd=str(workspace), capture_output=True)
+
         if attempt_count >= max_retries:
             cur.execute(
                 """
             UPDATE swarm_tasks
-            SET status = 'FAILED', exit_code = ?, traceback_log = ?, summary = ?, completed_at = ?
+            SET status = 'FAILED', exit_code = ?, traceback_log = ?, summary = ?, completed_at = ?, worktree_path = NULL
             WHERE task_id = ?
             """,
                 (exit_code, traceback, summary, ts, task_id),
@@ -1572,7 +1840,7 @@ def swarm_report(
             cur.execute(
                 """
             UPDATE swarm_tasks
-            SET status = 'PENDING', exit_code = ?, traceback_log = ?, summary = ?
+            SET status = 'PENDING', exit_code = ?, traceback_log = ?, summary = ?, worktree_path = NULL
             WHERE task_id = ?
             """,
                 (exit_code, traceback, summary, task_id),
@@ -1581,7 +1849,12 @@ def swarm_report(
 
     conn.commit()
     conn.close()
-    return {"task_id": task_id, "run_id": run_id, "status": final_state}
+
+    result_payload: Dict[str, Any] = {"task_id": task_id, "run_id": run_id, "status": final_state}
+    if wt_path_str:
+        result_payload["worktree_teardown"] = teardown
+        result_payload["merge_status"] = merge_status
+    return result_payload
 
 
 def swarm_post_message(
@@ -1738,6 +2011,15 @@ def main():
     p_chk.add_argument("--next", required=True, help="Exact next todo item")
     p_chk.add_argument("--json", action="store_true", help="Output result as JSON")
 
+    p_clear = subparsers.add_parser(
+        "clear", help="Atomically sync codebase diff, checkpoint state, and emit RESUME HERE"
+    )
+    p_clear.add_argument("--milestone", help="Current milestone (defaults to .continue-here or DB)")
+    p_clear.add_argument("--phase", help="Current phase (defaults to .continue-here or DB)")
+    p_clear.add_argument("--task", help="Current task (defaults to .continue-here or DB)")
+    p_clear.add_argument("--next", help="Exact next todo item")
+    p_clear.add_argument("--json", action="store_true", help="Output result as JSON")
+
     p_res = subparsers.add_parser(
         "resume", help="Bootstrap context from RESUME HERE.md and SQLite"
     )
@@ -1773,6 +2055,9 @@ def main():
     p_s_claim.add_argument("--run-id", help="Filter by run ID")
     p_s_claim.add_argument("--role", help="Filter by role")
     p_s_claim.add_argument(
+        "--worktree", action="store_true", help="Provision isolated Git worktree for claimed task"
+    )
+    p_s_claim.add_argument(
         "--json", action="store_true", help="Output task packet as JSON"
     )
 
@@ -1794,6 +2079,15 @@ def main():
         "--traceback", default="", help="Traceback log or error message if failed"
     )
     p_s_report.add_argument("--files", nargs="*", default=[], help="Files touched")
+    p_s_report.add_argument(
+        "--merge", action="store_true", help="Merge worktree branch into workspace on PASSED"
+    )
+    p_s_report.add_argument(
+        "--no-teardown", action="store_true", help="Retain worktree on disk instead of pruning"
+    )
+    p_s_report.add_argument(
+        "--json", action="store_true", help="Output report result as JSON"
+    )
 
     p_s_msg = subparsers.add_parser(
         "swarm-post-msg", help="Post typed message / contract update to swarm bus"
@@ -1815,6 +2109,66 @@ def main():
     )
     p_s_status.add_argument("--run-id", help="Filter by run ID (defaults to latest)")
     p_s_status.add_argument("--json", action="store_true", help="Output as JSON")
+
+    p_audit = subparsers.add_parser(
+        "audit", help="Deterministic anti-AI defense gate & stylometric auditor"
+    )
+    p_audit.add_argument(
+        "target", help="File path or raw text string to audit (.ipynb, .pdf, .md, .tex, .txt)"
+    )
+    p_audit.add_argument(
+        "--verify", action="store_true", help="Quiet verify mode: exit code 0 if passed, 1 if blocked"
+    )
+    p_audit.add_argument(
+        "--no-db", action="store_true", help="Do not write audit row to cs_turns.db"
+    )
+    p_audit.add_argument(
+        "--json", action="store_true", help="Output machine-readable JSON"
+    )
+
+    p_stagger = subparsers.add_parser(
+        "stagger", help="Human work commit staggerer & proof-of-work timeline engine"
+    )
+    p_stagger.add_argument("--repo", default=".", help="Target Git repository path")
+    p_stagger.add_argument(
+        "--assignment-name", "-a", default="Assignment", help="Assignment name"
+    )
+    p_stagger.add_argument(
+        "--files", nargs="+", default=["."], help="Files/directories to stage in the commits"
+    )
+    p_stagger.add_argument(
+        "--days", type=int, default=3, help="Number of work days to span (default: 3)"
+    )
+    p_stagger.add_argument(
+        "--start-hour", type=int, default=11, help="Work start hour (0-23, default: 11)"
+    )
+    p_stagger.add_argument(
+        "--end-hour", type=int, default=23, help="Work end hour (0-23, default: 23)"
+    )
+    p_stagger.add_argument(
+        "--apply", action="store_true", help="Execute the commits in git"
+    )
+    p_stagger.add_argument(
+        "--push", action="store_true", help="Push commits to origin main after applying"
+    )
+    p_stagger.add_argument(
+        "--no-db", action="store_true", help="Do not log action to cs_turns.db"
+    )
+    p_stagger.add_argument(
+        "--json", action="store_true", help="Output machine-readable JSON"
+    )
+
+    p_hook = subparsers.add_parser(
+        "hook", help="Run automated lifecycle hooks (e.g. post-edit syntax & auto-sync)"
+    )
+    p_hook.add_argument("hook_type", choices=["post-edit"], help="Hook type")
+    p_hook.add_argument("file", help="Target file path")
+    p_hook.add_argument("--no-sync", action="store_true", help="Skip automatic AST sync")
+    p_hook.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+
+    p_update = subparsers.add_parser(
+        "update", help="Update ClearSet to latest upstream commit"
+    )
 
     args = parser.parse_args()
     workspace = Path(args.workspace).resolve()
@@ -1911,6 +2265,34 @@ def main():
         else:
             print(f"Checkpoint created successfully at {path}")
 
+    elif args.command == "clear":
+        res = clear_workspace(
+            workspace=workspace,
+            milestone=args.milestone,
+            phase=args.phase,
+            task=args.task,
+            next_todo=args.next,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print("==================================================================")
+            print("  CLEARSET CONTEXT CHECKPOINT READY: SAFE TO EXECUTE /clear")
+            print("==================================================================")
+            print(f"Milestone:     {res['milestone']}")
+            print(f"Phase:         {res['phase']}")
+            print(f"Task:          {res['task']}")
+            print(f"Next Todo:     {res['next_todo']}")
+            print(f"Resume File:   {res['resume_file']}")
+            print(f"Continue File: {res['continue_here_file']}")
+            stats = res.get("stats", {})
+            print(
+                f"Codebase Sync: {stats.get('indexed', 0)} indexed, {stats.get('deleted', 0)} deleted"
+            )
+            print("==================================================================")
+            print("Session checkpointed to SQLite and RESUME HERE.md.")
+            print("You can now safely reset context with /clear.")
+
     elif args.command == "resume":
         data = load_resume_state(workspace)
         if args.json:
@@ -1947,7 +2329,13 @@ def main():
                 print(f"  - {c}")
 
     elif args.command == "swarm-claim":
-        task = swarm_claim(workspace, args.worker_id, args.run_id, args.role)
+        task = swarm_claim(
+            workspace,
+            args.worker_id,
+            args.run_id,
+            args.role,
+            worktree=args.worktree,
+        )
         if not task:
             print("No pending tasks available for claim.")
         elif args.json:
@@ -1960,6 +2348,9 @@ def main():
                 f"Target Files: {', '.join(task['target_files']) if task['target_files'] else 'None'}"
             )
             print(f"Verification: {task['verification_cmd'] or 'None specified'}")
+            if task.get("worktree_path"):
+                print(f"Worktree Path:   {task['worktree_path']}")
+                print(f"Worktree Branch: {task['worktree_branch']}")
 
     elif args.command == "swarm-report":
         res = swarm_report(
@@ -1970,8 +2361,15 @@ def main():
             args.summary,
             args.traceback,
             args.files,
+            merge=args.merge,
+            teardown=not args.no_teardown,
         )
-        print(f"Task '{res['task_id']}' reported: {res['status']}")
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Task '{res['task_id']}' reported: {res['status']}")
+            if res.get("merge_status") and res["merge_status"] != "none":
+                print(f"Merge Status:    {res['merge_status']}")
 
     elif args.command == "swarm-post-msg":
         mid = swarm_post_message(
@@ -2014,6 +2412,179 @@ def main():
                     print(
                         f"  #{m['id']} [{m['message_type']}] from {m['from_task']} -> {m['to_task']}: {m['payload'][:80]}"
                     )
+
+    elif args.command == "audit":
+        from clearset.audit import audit_target
+
+        res = audit_target(args.target, record_to_db=not args.no_db)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            sys.exit(0 if res["passed"] else 1)
+
+        target_type = res.get("type", "document")
+        if args.verify:
+            if target_type == "code":
+                if res["passed"]:
+                    print(
+                        f"✓ [CODE QUALITY GATE]: PASSED (Score: {res['score']}/100, Functions: {res['metrics']['functions']}, Warnings: {len(res['warnings'])})"
+                    )
+                    sys.exit(0)
+                else:
+                    print(
+                        f"✗ [CODE QUALITY GATE]: BLOCKED (Score: {res['score']}/100, Issues: {len(res['issues'])})"
+                    )
+                    sys.exit(1)
+            elif target_type == "notebook":
+                if res["passed"]:
+                    m = res["metrics"]
+                    print(
+                        f"✓ [NOTEBOOK AUDIT GATE]: PASSED (Score: {res['score']}/100, Cells: {m['code_cells']} code, Alignment: {m['aligned_numbers']}/{m['total_cited_numbers']} [{m['alignment_rate']*100:.1f}%], AI: {m['ai_probability']*100:.1f}%)"
+                    )
+                    sys.exit(0)
+                else:
+                    print(
+                        f"✗ [NOTEBOOK AUDIT GATE]: BLOCKED (Score: {res['score']}/100, Issues: {len(res['issues'])})"
+                    )
+                    for iss in res["issues"]:
+                        print(f"  ✗ {iss}")
+                    sys.exit(1)
+            else:
+                if res["passed"]:
+                    print(
+                        f"✓ [AI DEFENSE GATE]: PASSED (AI: {res['ai_probability']*100:.1f}%, 🟢 Green: {res['bucket_counts']['GREEN']}, 🔴 Red: {res['bucket_counts']['RED']})"
+                    )
+                    sys.exit(0)
+                else:
+                    print(
+                        f"✗ [AI DEFENSE GATE]: BLOCKED (AI: {res['ai_probability']*100:.1f}%, Red Buckets: {res['bucket_counts']['RED']})"
+                    )
+                    sys.exit(1)
+
+        print("==================================================================")
+        if target_type == "code":
+            print(f"  CODE QUALITY GATE AUDIT REPORT: {res['verdict']}")
+            print("==================================================================")
+            print(f"Target:                 {res['target']}")
+            print(f"Quality Score:          {res['score']}/100 (Pass threshold: >= 70)")
+            print(f"Syntax Valid:           {res['syntax_valid']}")
+            print(f"Verdict:                {res['verdict']}")
+            print()
+            m = res["metrics"]
+            print("Codebase Metrics:")
+            print(f"  • Total Lines         : {m['total_lines']}")
+            print(f"  • Functions           : {m['functions']}")
+            print(f"  • Classes             : {m['classes']}")
+            print(f"  • Max Nesting Depth   : {m['max_depth']}")
+            if res["issues"]:
+                print(f"\nBlocking Issues ({len(res['issues'])}):")
+                for iss in res["issues"]:
+                    print(f"  ✗ {iss}")
+            if res["warnings"]:
+                print(f"\nQuality Warnings ({len(res['warnings'])}):")
+                for w in res["warnings"]:
+                    print(f"  ⚠ {w}")
+        elif target_type == "notebook":
+            print(f"  NOTEBOOK AUDIT REPORT: {res['verdict']}")
+            print("==================================================================")
+            print(f"Target:                 {res['target']}")
+            print(f"Composite Score:        {res['score']}/100 (Pass threshold: >= 70)")
+            print(f"Verdict:                {res['verdict']}")
+            print()
+            m = res["metrics"]
+            print("Execution & Alignment Metrics:")
+            print(f"  • Total Cells         : {m['total_cells']} ({m['code_cells']} code, {m['markdown_cells']} markdown)")
+            print(f"  • Unexecuted Cells    : {m['unexecuted_cells']}")
+            print(f"  • Runtime Errors      : {m['error_cells']}")
+            print(f"  • Cited Numbers       : {m['total_cited_numbers']}")
+            print(f"  • Aligned Numbers     : {m['aligned_numbers']} ({m['alignment_rate']*100:.1f}%)")
+            print()
+            print("Stylometric Metrics:")
+            print(f"  • AI Risk Probability : {m['ai_probability']*100:.1f}%")
+            print(f"  • Human Probability   : {m['human_probability']*100:.1f}%")
+            b = m["bucket_counts"]
+            print(f"  • Buckets             : 🟢 Green {b['GREEN']} | 🟡 Yellow {b['YELLOW']} | 🔴 Red {b['RED']}")
+            if res["issues"]:
+                print(f"\nBlocking Issues ({len(res['issues'])}):")
+                for iss in res["issues"]:
+                    print(f"  ✗ {iss}")
+            if res["warnings"]:
+                print(f"\nAlignment Warnings ({len(res['warnings'])}):")
+                for w in res["warnings"]:
+                    print(f"  ⚠ {w}")
+            if res.get("unaligned_citations"):
+                print("\nUnaligned Numerical Citations:")
+                for u in res["unaligned_citations"]:
+                    print(f"  • Cell {u['cell']}: '{u['number']}' in \"{u['line']}\"")
+        else:
+            print(f"  AI DEFENSE GATE AUDIT REPORT: {res['verdict']}")
+            print("==================================================================")
+            print(f"AI Risk Probability:    {res['ai_probability']*100:.1f}%")
+            print(f"Human Probability:      {res['human_probability']*100:.1f}%")
+            print(f"Passed:                 {res['passed']}")
+            print(f"Bucket Counts:          {res['bucket_counts']}")
+        print("==================================================================")
+        sys.exit(0 if res["passed"] else 1)
+
+    elif args.command == "stagger":
+        from clearset.stagger import stagger_assignment
+
+        repo_dir = Path(args.repo).resolve()
+        res = stagger_assignment(
+            repo_path=str(repo_dir),
+            assignment_name=args.assignment_name,
+            files=args.files,
+            days_span=args.days,
+            start_hour=args.start_hour,
+            end_hour=args.end_hour,
+            apply=args.apply,
+            push=args.push,
+            record_to_db=not args.no_db,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Commit stagger plan for '{res['assignment_name']}': {len(res['plan'])} steps")
+            for idx, step in enumerate(res["plan"], 1):
+                print(f" [{idx}] {step['formatted_time']}: \"{step['message']}\"")
+            if res["applied"]:
+                print(f"Created {res['commits_created']} commits successfully (pushed: {res['pushed']}).")
+            else:
+                print("Dry-run complete. Run with --apply to commit.")
+
+    elif args.command == "hook":
+        from clearset.hook import run_post_edit_hook
+
+        res = run_post_edit_hook(
+            file_path=args.file,
+            workspace=workspace,
+            auto_sync=not args.no_sync,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            if res["passed"]:
+                sync_info = f" (AST synced)" if res["synced"] else ""
+                print(f"[POST-EDIT HOOK]: {res['file']} syntax valid{sync_info}")
+            else:
+                print(f"[POST-EDIT HOOK ERROR]: {res['file']} has syntax errors:", file=sys.stderr)
+                for err in res["errors"]:
+                    line = err.get("line", 1)
+                    col = err.get("column", 1)
+                    msg = err.get("message", "Error")
+                    print(f"  Line {line}, Col {col}: {msg}", file=sys.stderr)
+                    if "text" in err and err["text"]:
+                        print(f"    {err['text']}", file=sys.stderr)
+        sys.exit(0 if res["passed"] else 1)
+
+    elif args.command == "update":
+        clearset_repo = Path(__file__).resolve().parent.parent
+        updater_script = clearset_repo / "update.sh"
+        if not updater_script.exists():
+            print(f"Error: update script not found at {updater_script}", file=sys.stderr)
+            sys.exit(1)
+        res = subprocess.run(["bash", str(updater_script)])
+        sys.exit(res.returncode)
+
     else:
         parser.print_help()
 

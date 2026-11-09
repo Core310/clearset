@@ -1,17 +1,21 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-11-02T19:25:32.494448+00:00Z'
+last_updated: '2026-11-09T07:58:41.987353+00:00Z'
 root: '.'
 
 directories:
   clearset:
     layer: 'general'
     tags: []
-    primary_files: ["clearset/mcp.py", "clearset/fetch.py", "clearset/sync.py", "clearset/engine.py", "clearset/audit.py"]
+    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/mcp.py", "clearset/research.py", "clearset/gate.py"]
   clearset/egg-info:
     layer: 'general'
     tags: []
-    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/PKG-INFO"]
+    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/PKG-INFO", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/entry_points.txt"]
+  docs:
+    layer: 'general'
+    tags: []
+    primary_files: ["docs/GEMINI_SKILLS_BOOKLET.md"]
   skills/canvas-submit:
     layer: 'general'
     tags: []
@@ -60,6 +64,10 @@ directories:
     layer: 'general'
     tags: []
     primary_files: ["skills/cs-init/scripts/cs_fetch.py", "skills/cs-init/scripts/cs_engine.py"]
+  skills/cs-litert:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/cs-litert/SKILL.md"]
   skills/cs-mapper:
     layer: 'general'
     tags: []
@@ -88,6 +96,10 @@ directories:
     layer: 'general'
     tags: []
     primary_files: ["skills/cs-query/examples/rag_query_walkthrough.md"]
+  skills/cs-research:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/cs-research/SKILL.md"]
   skills/cs-resume:
     layer: 'general'
     tags: []
@@ -115,4 +127,4 @@ directories:
   tests:
     layer: 'testing'
     tags: ["testing"]
-    primary_files: ["tests/test_clearset.py"]
+    primary_files: ["tests/test_clearset.py", "tests/test_research.py"]

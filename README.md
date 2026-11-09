@@ -50,7 +50,7 @@ git clone https://github.com/Core310/clearset.git ~/.local/share/clearset
 ~/.local/share/clearset/install.sh
 ```
 
-This installs nine CLI wrappers into `~/.local/bin/`:
+This installs ten CLI wrappers into `~/.local/bin/`:
 - `cs` — Core lifecycle engine (init, map, query, plan, swarm, checkpoint, clear, resume)
 - `cs-fetch` — Token-budgeted code, symbol, and outline retriever
 - `cs-sync` — Git-diff AST auto-synchronizer
@@ -59,9 +59,10 @@ This installs nine CLI wrappers into `~/.local/bin/`:
 - `cs-hook` — Post-edit syntax validator (Python, JSON, YAML, Bash) and AST auto-sync hook
 - `cs-audit` — Code quality grader and Jupyter notebook execution & numerical alignment gate
 - `cs-stagger` — Proof-of-work human commit timeline engine
+- `cs-research` — Discovery-first academic literature engine and Gemini Deep Research agent
 - `cs-mcp` — Model Context Protocol (MCP) JSON-RPC stdio server
 
-Legacy symlinks (`cta`, `cta-fetch`, `cta-gate`, `cta-cleanup`, `cta-hook`, `cta-audit`, `cta-stagger`) are also created for backward compatibility.
+Legacy symlinks (`cta`, `cta-fetch`, `cta-gate`, `cta-cleanup`, `cta-hook`, `cta-audit`, `cta-stagger`, `cta-research`) are also created for backward compatibility.
 
 ---
 
@@ -207,16 +208,24 @@ Example `mcpServers` configuration:
 }
 ```
 
-Exposed MCP tools:
+Exposed MCP tools (`15` tools):
 - `cs_fetch_symbol` — Retrieve exact function or class signatures
 - `cs_fetch_outline` — Retrieve high-level file outline
+- `cs_fetch_slice` — Read an exact line range from a target file
 - `cs_fetch_context` — Full-text and tag search over codebase
 - `cs_fetch_callers` — Trace callers and dependencies
 - `cs_fetch_turns` — Retrieve recent session actions and open concerns
-- `cs_sync` — Run incremental git diff synchronization
-- `cs_gate` — Execute deterministic test/lint gate
+- `cs_sync_codebase` — Run incremental git diff AST synchronization
+- `cs_run_gate` — Execute deterministic test/lint gate
+- `cs_checkpoint` — Write persistent checkpoint to `RESUME HERE.md` and `cs_turns.db`
+- `cs_resume` — Restore active execution state in milliseconds
+- `cs_log_turn` — Record an execution, refactor, or fix action to `cs_turns.db`
+- `cs_research_arxiv` — Search arXiv Atom API and generate BibTeX entries
+- `cs_research_openalex` — Query OpenAlex citation-ranked works and reconstruct inverted abstracts
+- `cs_research_local` — Scan local workspace PDFs (`pdftotext`), Markdown notes, and BibTeX files
+- `cs_deep_research` — Run discovery-first literature synthesis or Gemini Deep Research (`deep-research-max-preview-04-2026`) and log to `cs_turns.db`
 
-Machine-readable JSON schema is available in [`clearset.manifest.json`](clearset.manifest.json).
+Machine-readable JSON schema is available in [`clearset.manifest.json`](clearset.manifest.json), and the full operational manual is located in [`docs/GEMINI_SKILLS_BOOKLET.md`](docs/GEMINI_SKILLS_BOOKLET.md).
 
 ---
 
@@ -247,7 +256,7 @@ cs swarm-report --task-id "t-1" --status "PASSED" --exit-code 0
 
 ## ClearSet Skills
 
-The repository includes 16 agent skills:
+The repository includes 18 agent skills:
 
 | Skill | Role | Key Command |
 | :--- | :--- | :--- |
@@ -267,15 +276,17 @@ The repository includes 16 agent skills:
 | **`cs-notebook`**| Jupyter notebook execution & numerical alignment gate | `cs audit <notebook.ipynb> --verify` |
 | **`cs-stagger`** | Proof-of-work human commit timeline engine | `cs-stagger --plan` |
 | **`canvas-submit`** | Pre-submission numerical gate & Canvas REST API uploader | `canvas-submit submit <file>` |
+| **`cs-research`** | Discovery-first academic literature & Gemini Deep Research engine | `cs-research deep "<query>"` |
+| **`cs-litert`** | Google AI Edge LiteRT conversion, quantization & Edge TPU NPU gate | `cs-gate "python3 scripts/verify_litert_int8.py"` |
 
 ---
 
 ## Testing
 
-Run unit tests with Python standard library `unittest`:
+Run the full unit test suite ($15$ tests across core engine, worktrees, rollback gates, and deep research) with Python standard library `unittest`:
 
 ```bash
-python3 tests/test_clearset.py
+python3 -m unittest discover -s tests -v
 ```
 
 ---

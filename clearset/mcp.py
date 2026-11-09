@@ -29,9 +29,16 @@ from clearset.fetch import (
 )
 from clearset.sync import sync_codebase_state
 from clearset.gate import run_verification_gate
+from clearset.research import (
+    search_arxiv,
+    search_openalex,
+    search_local_papers,
+    run_local_deep_research,
+    run_gemini_deep_research,
+)
 
 SERVER_NAME = "clearset-mcp"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.3.0"
 
 TOOLS = [
     {
@@ -177,6 +184,60 @@ TOOLS = [
             },
             "required": ["description"]
         }
+    },
+    {
+        "name": "cs_research_arxiv",
+        "description": "Search arXiv Atom API for preprints and return structured metadata, abstracts, PDF URLs, and BibTeX entries.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search query for arXiv"},
+                "limit": {"type": "integer", "description": "Max results to return", "default": 5}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_research_openalex",
+        "description": "Query OpenAlex works API for citation-ranked academic literature and reconstruct inverted index abstracts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Academic search query"},
+                "limit": {"type": "integer", "description": "Max results to return", "default": 5}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_research_local",
+        "description": "Search local workspace PDFs (via pdftotext), Markdown notes, and BibTeX files for matching literature.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword query across local papers"},
+                "limit": {"type": "integer", "description": "Max results to return", "default": 10},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_deep_research",
+        "description": "Execute discovery-first literature synthesis (local corpus + OpenAlex + arXiv or Gemini Deep Research API) and log to cs_turns.db.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Research question or literature query"},
+                "limit": {"type": "integer", "description": "Max results per source", "default": 5},
+                "use_gemini_api": {"type": "boolean", "description": "Use Google Gen AI SDK Interactions API (deep-research-max-preview-04-2026) if GEMINI_API_KEY is set", "default": False},
+                "include_arxiv": {"type": "boolean", "description": "Include arXiv API results", "default": True},
+                "include_openalex": {"type": "boolean", "description": "Include OpenAlex API results", "default": True},
+                "output_path": {"type": "string", "description": "Optional Markdown output file path"},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["query"]
+        }
     }
 ]
 
@@ -248,6 +309,28 @@ def handle_tool_call(tool_name: str, arguments: Dict[str, Any]) -> Any:
             summary=arguments.get("summary", "")
         )
         return {"status": "ok", "action_id": aid}
+
+    elif tool_name == "cs_research_arxiv":
+        return search_arxiv(arguments["query"], max_results=arguments.get("limit", 5))
+
+    elif tool_name == "cs_research_openalex":
+        return search_openalex(arguments["query"], max_results=arguments.get("limit", 5))
+
+    elif tool_name == "cs_research_local":
+        return search_local_papers(workspace, arguments["query"], max_results=arguments.get("limit", 10))
+
+    elif tool_name == "cs_deep_research":
+        if arguments.get("use_gemini_api"):
+            return run_gemini_deep_research(prompt=arguments["query"])
+        return run_local_deep_research(
+            workspace=workspace,
+            query=arguments["query"],
+            max_results=arguments.get("limit", 5),
+            include_arxiv=arguments.get("include_arxiv", True),
+            include_openalex=arguments.get("include_openalex", True),
+            record_to_db=True,
+            output_path=arguments.get("output_path"),
+        )
 
     else:
         raise ValueError(f"Unknown tool: {tool_name}")

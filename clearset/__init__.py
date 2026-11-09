@@ -44,9 +44,30 @@ from clearset.gate import run_verification_gate
 from clearset.hook import run_post_edit_hook, validate_file_syntax
 from clearset.audit import audit_document, evaluate_text, audit_code, audit_target, CodeAuditor
 from clearset.stagger import stagger_assignment, CommitStaggerEngine
+from clearset.research import (
+    parse_arxiv_atom_xml,
+    search_arxiv,
+    reconstruct_openalex_abstract,
+    parse_openalex_response,
+    search_openalex,
+    search_local_papers,
+    run_gemini_deep_research,
+    run_local_deep_research,
+    format_research_markdown,
+)
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __all__ = [
+    # Research & Academic Discovery
+    "parse_arxiv_atom_xml",
+    "search_arxiv",
+    "reconstruct_openalex_abstract",
+    "parse_openalex_response",
+    "search_openalex",
+    "search_local_papers",
+    "run_gemini_deep_research",
+    "run_local_deep_research",
+    "format_research_markdown",
     # Hook
     "run_post_edit_hook",
     "validate_file_syntax",

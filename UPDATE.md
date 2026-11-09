@@ -38,6 +38,9 @@ Running the update script performs the following sequence deterministically:
    - `cs-gate` (test runner gate)
    - `cs-hook` (post-edit syntax linter and auto-sync hook)
    - `cs-cleanup` (codebase hygiene)
+   - `cs-audit` (deterministic code quality grader and notebook alignment gate)
+   - `cs-stagger` (human proof-of-work commit timeline engine)
+   - `cs-research` (academic literature discovery and Gemini Deep Research client)
    - `cs-mcp` (Model Context Protocol stdio server)
 3. **Skill Link Refresh**: Refreshes symlinks and Windows junctions in `~/.gemini/config/skills` and `~/.agy/skills`.
 4. **Python Package Refresh**: Runs `pip install -e . --no-deps` to ensure the local Python environment has current entry points.
