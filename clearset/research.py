@@ -182,9 +182,11 @@ def _score_local_candidate(file_path: Path, rel_path: str, tokens: List[str]) ->
         score += sum(content.lower().count(tok) for tok in tokens)
         if score > 0:
             snippet = _clean_whitespace(content[:600])
-    elif suffix == ".pdf" and score > 0:
-        snippet = _extract_pdf_snippet(file_path, max_chars=600)
+    elif suffix == ".pdf":
+        snippet = _extract_pdf_snippet(file_path, max_chars=2000)
         score += sum(snippet.lower().count(tok) for tok in tokens)
+        if score > 0:
+            snippet = snippet[:600]
     if score <= 0:
         return None
     return {"file": rel_path, "suffix": suffix, "score": score, "snippet": snippet}
@@ -196,7 +198,7 @@ def search_local_papers(workspace: Path, query: str, max_results: int = 10) -> L
     tokens = [tok.lower() for tok in re.split(r"[^a-zA-Z0-9_]+", query) if len(tok) >= 2]
     if not tokens:
         return []
-    ignored_dirs = {".git", ".cs", ".cta", "__pycache__", "node_modules", ".venv", "venv"}
+    ignored_dirs = {".git", ".cs", ".cta", ".cache", "__pycache__", "node_modules", ".venv", "venv"}
     allowed_exts = {".pdf", ".md", ".txt", ".tex", ".bib", ".rst"}
     matches: List[Dict[str, Any]] = []
     for root, dirs, files in os.walk(workspace):

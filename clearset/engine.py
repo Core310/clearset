@@ -54,6 +54,8 @@ IGNORED_DIRS = {
     "lost+found",
     "docker",
     "cache",
+    ".cache",
+    ".obsidian",
     "data",
     "webUI",
     "Definitions",
@@ -422,6 +424,8 @@ def detect_language(ext: str) -> str:
         ".sql": "sql",
         ".md": "markdown",
         ".json": "json",
+        ".kt": "kotlin",
+        ".kts": "kotlin",
     }
     return mapping.get(ext.lower(), "text")
 
@@ -684,6 +688,86 @@ def parse_generic_file(
                     }
                 )
 
+    elif lang == "kotlin":
+        for i, line in enumerate(lines, 1):
+            m_cls = re.search(
+                r"^\s*(?:public|private|internal|protected|data|sealed|abstract|open)?\s*(?:class|interface|object)\s+([A-Za-z0-9_]+)",
+                line,
+            )
+            if m_cls:
+                symbols.append(
+                    {
+                        "name": m_cls.group(1),
+                        "kind": "class",
+                        "line_start": i,
+                        "line_end": i,
+                        "signature": line.strip()[:160],
+                        "docstring": "",
+                        "parent_symbol": "",
+                        "visibility": "private" if "private " in line else "public",
+                    }
+                )
+            m_fun = re.search(
+                r"^\s*(?:override\s+|suspend\s+|private\s+|public\s+|internal\s+|protected\s+)*fun\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)",
+                line,
+            )
+            if m_fun:
+                symbols.append(
+                    {
+                        "name": m_fun.group(1),
+                        "kind": "function",
+                        "line_start": i,
+                        "line_end": i,
+                        "signature": f"fun {m_fun.group(1)}({m_fun.group(2)})",
+                        "docstring": "",
+                        "parent_symbol": "",
+                        "visibility": "private" if "private " in line else "public",
+                    }
+                )
+
+    elif lang == "markdown":
+        in_fm = False
+        fm_meta: List[str] = []
+        for i, line in enumerate(lines, 1):
+            if i == 1 and line.strip() == "---":
+                in_fm = True
+                continue
+            if in_fm:
+                if line.strip() == "---":
+                    in_fm = False
+                    if fm_meta:
+                        symbols.append(
+                            {
+                                "name": filepath.stem,
+                                "kind": "doc",
+                                "line_start": 1,
+                                "line_end": i,
+                                "signature": "; ".join(fm_meta[:8])[:240],
+                                "docstring": "",
+                                "parent_symbol": "",
+                                "visibility": "public",
+                            }
+                        )
+                    continue
+                if ":" in line and not line.startswith(" "):
+                    fm_meta.append(line.strip())
+                continue
+            m = re.match(r"^(#{1,3})\s+(.+?)\s*$", line)
+            if m:
+                heading = m.group(2).strip()
+                symbols.append(
+                    {
+                        "name": heading[:120],
+                        "kind": "section",
+                        "line_start": i,
+                        "line_end": i,
+                        "signature": f"{m.group(1)} {heading}"[:160],
+                        "docstring": "",
+                        "parent_symbol": "",
+                        "visibility": "public",
+                    }
+                )
+
     return symbols, relationships, ""
 
 
@@ -691,17 +775,17 @@ def infer_tags(
     filepath: str, symbols: List[Dict[str, Any]], lang: str
 ) -> List[Dict[str, str]]:
     tags = []
-    p = filepath.lower()
+    tokens = set(re.split(r"[^a-z0-9]+", filepath.lower()))
 
-    if "test" in p or "spec" in p:
+    if tokens & {"test", "tests", "spec", "specs"}:
         tags.append(
             {"tag_name": "testing", "category": "layer", "notes": "Test suite file"}
         )
-    if "api" in p or "route" in p or "controller" in p or "endpoint" in p:
+    if tokens & {"api", "route", "routes", "controller", "endpoint", "endpoints"}:
         tags.append(
             {"tag_name": "api", "category": "layer", "notes": "API and routing"}
         )
-    if "auth" in p or "token" in p or "jwt" in p or "password" in p:
+    if tokens & {"auth", "oauth", "token", "jwt", "password"}:
         tags.append(
             {
                 "tag_name": "auth",
@@ -709,13 +793,7 @@ def infer_tags(
                 "notes": "Authentication & authorization",
             }
         )
-    if (
-        "db" in p
-        or "database" in p
-        or "model" in p
-        or "schema" in p
-        or "migration" in p
-    ):
+    if tokens & {"db", "database", "schema", "migration", "migrations", "sql"}:
         tags.append(
             {
                 "tag_name": "database",
@@ -723,7 +801,7 @@ def infer_tags(
                 "notes": "Database models and persistence",
             }
         )
-    if "service" in p or "business" in p:
+    if tokens & {"service", "services", "business"}:
         tags.append(
             {
                 "tag_name": "service",
@@ -731,7 +809,7 @@ def infer_tags(
                 "notes": "Business logic service",
             }
         )
-    if "config" in p or "settings" in p or "env" in p:
+    if tokens & {"config", "configs", "settings", "env"}:
         tags.append(
             {
                 "tag_name": "config",
@@ -739,7 +817,7 @@ def infer_tags(
                 "notes": "Configuration and environment",
             }
         )
-    if "ros" in p or "isaac" in p or "robot" in p or "zed" in p:
+    if tokens & {"ros", "ros2", "isaac", "robot", "robotics", "zed"}:
         tags.append(
             {
                 "tag_name": "robotics",
@@ -747,7 +825,7 @@ def infer_tags(
                 "notes": "Robotics & Simulation",
             }
         )
-    if "ansible" in p or "playbook" in p or "role" in p:
+    if tokens & {"ansible", "playbook", "playbooks", "role", "roles"}:
         tags.append(
             {
                 "tag_name": "infrastructure",
@@ -2146,6 +2224,12 @@ def main():
         "--end-hour", type=int, default=23, help="Work end hour (0-23, default: 23)"
     )
     p_stagger.add_argument(
+        "--style", default="student", choices=["student", "formal"], help="Commit message style (default: student)"
+    )
+    p_stagger.add_argument(
+        "--messages", nargs="+", help="Explicit commit messages to use"
+    )
+    p_stagger.add_argument(
         "--apply", action="store_true", help="Execute the commits in git"
     )
     p_stagger.add_argument(
@@ -2539,6 +2623,8 @@ def main():
             apply=args.apply,
             push=args.push,
             record_to_db=not args.no_db,
+            messages=args.messages,
+            style=args.style,
         )
         if args.json:
             print(json.dumps(res, indent=2))

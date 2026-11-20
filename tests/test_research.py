@@ -5,9 +5,12 @@ Unit tests for ClearSet Deep Research & Academic Literature Discovery (clearset.
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import clearset as cs
+from clearset.engine import detect_language, infer_tags, parse_generic_file
 from clearset.mcp import handle_tool_call, TOOLS
+from clearset.research import _score_local_candidate
 
 
 SAMPLE_ARXIV_ATOM_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -124,6 +127,49 @@ class TestClearSetResearch(unittest.TestCase):
             },
         )
         self.assertGreaterEqual(len(mcp_res["local_papers"]), 1)
+
+    def test_word_boundary_tags_and_kotlin_markdown_parsing(self):
+        false_hit_tags = {
+            t["tag_name"]
+            for t in infer_tags(
+                "papers/Customized Unauthorized Localized Models.md", [], "markdown"
+            )
+        }
+        self.assertEqual(false_hit_tags, set())
+
+        true_hit_tags = {
+            t["tag_name"]
+            for t in infer_tags("src/zed_camera/ros2_node.py", [], "python")
+        }
+        self.assertIn("robotics", true_hit_tags)
+
+        self.assertEqual(detect_language(".kt"), "kotlin")
+        kt_syms, _, _ = parse_generic_file(
+            Path("ZeroCopyNpuPipeline.kt"),
+            "class ZeroCopyNpuPipeline {\n  suspend fun runFrame(buf: Int): Boolean { return true }\n}\n",
+            "kotlin",
+        )
+        self.assertEqual([s["name"] for s in kt_syms], ["ZeroCopyNpuPipeline", "runFrame"])
+
+        md_syms, _, _ = parse_generic_file(
+            Path("advcloak.md"),
+            "---\nid: advcloak\nrole: defender\n---\n# AdvCloak\n## Loss Function\n",
+            "markdown",
+        )
+        self.assertEqual([s["name"] for s in md_syms], ["advcloak", "AdvCloak", "Loss Function"])
+
+    def test_pdf_content_scanned_without_filename_match(self):
+        dummy_pdf = self.papers_dir / "opaque_id_1234.pdf"
+        dummy_pdf.write_bytes(b"%PDF-1.4\n")
+        with mock.patch(
+            "clearset.research._extract_pdf_snippet",
+            return_value="Differentiable Haar wavelet cloaking survives JPEG compression.",
+        ):
+            hit = _score_local_candidate(
+                dummy_pdf, "papers/opaque_id_1234.pdf", ["wavelet", "jpeg"]
+            )
+        self.assertIsNotNone(hit)
+        self.assertGreaterEqual(hit["score"], 2)
 
 
 if __name__ == "__main__":
