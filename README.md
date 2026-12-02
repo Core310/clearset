@@ -306,7 +306,7 @@ The repository includes 19 agent skills:
 
 ## Testing
 
-Run the full unit test suite ($25$ tests across core engine, worktrees, rollback gates, deep research, and style memory) with Python standard library `unittest`:
+Run the full unit test suite ($26$ tests across core engine, worktrees, rollback gates, deep research, and style memory) with Python standard library `unittest`:
 
 ```bash
 python3 -m unittest discover -s tests -v

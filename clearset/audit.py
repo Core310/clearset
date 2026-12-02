@@ -41,8 +41,13 @@ CRITICAL_AI_CLICHES = [
 SUSPICIOUS_AI_TRANSITIONS = [
     "furthermore", "moreover", "not only", "but also", "in order to",
     "as well as", "serves as a", "plays a key", "in the realm of",
-    "it is important to note", "a wide range of", "at the forefront of"
+    "it is important to note", "a wide range of", "at the forefront of",
+    "not just", "isn't just", "not merely",
 ]
+
+_TRAILING_PARTICIPLE_RE = re.compile(
+    r",\s+(?:highlighting|underscoring|ensuring|fostering|demonstrating|reflecting|showcasing|emphasizing)\b"
+)
 
 ARIKA_VOICE_SIGNALS = [
     "mechanism", "feedback loop", "incentive", "tradeoff", "dataset",
@@ -151,7 +156,9 @@ def classify_sentence(
         if re.search(pat, lower_s):
             return "RED", f"Contains domain-avoided phrase '{ap}'", length
 
-    has_suspicious = any(re.search(r'\b' + re.escape(t) + r'\b', lower_s) for t in SUSPICIOUS_AI_TRANSITIONS)
+    has_suspicious = any(
+        re.search(r'\b' + re.escape(t) + r'\b', lower_s) for t in SUSPICIOUS_AI_TRANSITIONS
+    ) or bool(_TRAILING_PARTICIPLE_RE.search(lower_s))
     starter = words[0] if words else ""
     repeated_starter = bool(starter and prev_starter and starter == prev_starter)
 

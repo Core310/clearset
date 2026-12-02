@@ -1,6 +1,6 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-12-02T23:26:01.051212+00:00Z'
+last_updated: '2026-12-02T23:36:29.005091+00:00Z'
 root: '.'
 
 directories:

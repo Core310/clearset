@@ -512,6 +512,8 @@ def cmd_apply(args: argparse.Namespace) -> None:
 def main():
     ws_parent = argparse.ArgumentParser(add_help=False)
     ws_parent.add_argument("--workspace", "-w", default=".", help="Workspace path")
+    sub_ws_parent = argparse.ArgumentParser(add_help=False)
+    sub_ws_parent.add_argument("--workspace", "-w", default=argparse.SUPPRESS, help="Workspace path")
 
     parser = argparse.ArgumentParser(
         parents=[ws_parent],
@@ -521,7 +523,7 @@ def main():
 
     p_scan = subparsers.add_parser(
         "scan",
-        parents=[ws_parent],
+        parents=[sub_ws_parent],
         help="Scan codebase and blackboard for cleanup candidates",
     )
     p_scan.add_argument(
@@ -533,7 +535,7 @@ def main():
 
     p_bloat = subparsers.add_parser(
         "bloat",
-        parents=[ws_parent],
+        parents=[sub_ws_parent],
         help="Analyze bloated files and extract candidate refactoring targets",
     )
     p_bloat.add_argument(
@@ -548,7 +550,7 @@ def main():
 
     p_apply = subparsers.add_parser(
         "apply",
-        parents=[ws_parent],
+        parents=[sub_ws_parent],
         help="Selectively apply cleanup actions",
     )
     p_apply.add_argument(
@@ -568,7 +570,7 @@ def main():
 
     p_style = subparsers.add_parser(
         "style",
-        parents=[ws_parent],
+        parents=[sub_ws_parent],
         help="Run deterministic ruff format & unused import cleanup",
     )
     p_style.add_argument(

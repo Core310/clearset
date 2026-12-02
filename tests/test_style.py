@@ -258,6 +258,26 @@ class TestClearSetStyleMemory(unittest.TestCase):
         monotone = cs.evaluate_text(f"{s1} {s2}", domain="general")
         self.assertGreaterEqual(monotone["bucket_counts"]["RED"], 1)
 
+        antithesis = cs.evaluate_text(
+            "It is not just a tool, highlighting broad systemic failures across districts."
+        )
+        self.assertEqual(antithesis["bucket_counts"]["GREEN"], 0)
+        self.assertEqual(antithesis["classifications"][0]["bucket"], "YELLOW")
+
+    def test_cleanup_respects_leading_workspace_flag(self):
+        sample = self.workspace / "big.py"
+        sample.write_text("\n".join(f"x_{i} = {i}" for i in range(15)) + "\n", encoding="utf-8")
+        cleanup_bin = Path(__file__).parent.parent / "bin" / "cs_cleanup.py"
+        proc = subprocess.run(
+            ["python3", str(cleanup_bin), "--workspace", str(self.workspace), "bloat", "--max-lines", "10", "--json"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["bloat_count"], 1)
+        self.assertTrue(any("big.py" in f["file"] for f in data["files"]))
+
 
 if __name__ == "__main__":
     unittest.main()
