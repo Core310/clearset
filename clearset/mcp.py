@@ -16,7 +16,6 @@ from clearset.engine import (
     create_checkpoint,
     load_resume_state,
     log_turn_action,
-    log_learning_or_concern,
 )
 from clearset.fetch import (
     fetch_symbol_data,
@@ -25,7 +24,6 @@ from clearset.fetch import (
     fetch_call_graph_data,
     fetch_turn_history_data,
     fetch_file_slice_data,
-    fetch_swarm_packet_data,
 )
 from clearset.sync import sync_codebase_state
 from clearset.gate import run_verification_gate
@@ -35,6 +33,12 @@ from clearset.research import (
     search_local_papers,
     run_local_deep_research,
     run_gemini_deep_research,
+)
+from clearset.style import (
+    format_style_prompt,
+    infer_domain,
+    record_accepted_sample,
+    record_style_rule,
 )
 
 SERVER_NAME = "clearset-mcp"
@@ -238,102 +242,181 @@ TOOLS = [
             },
             "required": ["query"]
         }
+    },
+    {
+        "name": "cs_style_learn",
+        "description": "Record an explicit user writing style preference into global ClearSet style memory (~/.cs/style_memory.db).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rule": {"type": "string", "description": "Imperative writing style rule"},
+                "domain": {"type": "string", "description": "Optional domain tag (inferred from workspace if omitted)"},
+                "category": {"type": "string", "enum": ["preference", "banned", "formatting", "tone", "structure"], "default": "preference"},
+                "pin": {"type": "boolean", "description": "Promote immediately to active", "default": False},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["rule"]
+        }
+    },
+    {
+        "name": "cs_style_prompt",
+        "description": "Fetch compact learned writing style rules, metrics targets, and accepted excerpts for the workspace domain.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "domain": {"type": "string", "description": "Optional domain tag"},
+                "max_rules": {"type": "integer", "default": 10},
+                "exemplars": {"type": "integer", "default": 2},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            }
+        }
+    },
+    {
+        "name": "cs_style_accept",
+        "description": "Learn style signals and revision rules from an accepted human-edited file or before/after text pair.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "Path to accepted document"},
+                "before_text": {"type": "string", "description": "Optional initial AI draft text to diff against"},
+                "domain": {"type": "string", "description": "Optional domain tag"},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["file"]
+        }
     }
 ]
+
+
+def _mcp_checkpoint(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
+    path = create_checkpoint(
+        workspace=workspace,
+        milestone=args.get("milestone", "M001"),
+        phase=args.get("phase", "Phase 1"),
+        task=args.get("task", "Task 1"),
+        next_todo=args["next"],
+    )
+    return {"status": "ok", "checkpoint_file": str(path), "milestone": args.get("milestone", "M001"), "next": args["next"]}
+
+
+def _mcp_log_turn(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
+    aid = log_turn_action(
+        workspace=workspace,
+        session_id="mcp-session",
+        milestone=args.get("milestone", "M001"),
+        phase=args.get("phase", "01"),
+        task=args.get("task", "task-01"),
+        action_type=args.get("type", "EXECUTION"),
+        description=args["description"],
+        status=args.get("status", "SUCCESS"),
+        files_touched=args.get("files", []),
+        summary=args.get("summary", ""),
+    )
+    return {"status": "ok", "action_id": aid}
+
+
+def _mcp_deep_research(workspace: Path, args: Dict[str, Any]) -> Any:
+    if args.get("use_gemini_api"):
+        return run_gemini_deep_research(prompt=args["query"])
+    return run_local_deep_research(
+        workspace=workspace,
+        query=args["query"],
+        max_results=args.get("limit", 5),
+        include_arxiv=args.get("include_arxiv", True),
+        include_openalex=args.get("include_openalex", True),
+        record_to_db=True,
+        output_path=args.get("output_path"),
+    )
+
+
+def _mcp_style_accept(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
+    target = Path(args["file"])
+    if not target.is_absolute():
+        target = workspace / target
+    dom = args.get("domain") or infer_domain(workspace, str(target))
+    if target.suffix.lower() in {".tex", ".ipynb", ".pdf"}:
+        from clearset.audit import read_content
+
+        after_txt = read_content(str(target))
+    else:
+        after_txt = target.read_text(encoding="utf-8")
+    return record_accepted_sample(
+        after_text=after_txt,
+        domain=dom,
+        file_path=str(target.resolve()),
+        before_text=args.get("before_text"),
+    )
+
+
+_TOOL_HANDLERS = {
+    "cs_fetch_symbol": lambda ws, a: fetch_symbol_data(ws, a["name"], a.get("limit", 5)),
+    "cs_fetch_outline": lambda ws, a: fetch_outline_data(ws, a["file"]),
+    "cs_fetch_slice": lambda ws, a: fetch_file_slice_data(ws, a["file"], a["start"], a["end"]),
+    "cs_fetch_context": lambda ws, a: fetch_context_data(ws, a["query"]),
+    "cs_fetch_callers": lambda ws, a: fetch_call_graph_data(ws, a["name"]),
+    "cs_fetch_turns": lambda ws, a: fetch_turn_history_data(ws, a.get("limit", 5)),
+    "cs_sync_codebase": lambda ws, a: sync_codebase_state(ws),
+    "cs_run_gate": lambda ws, a: run_verification_gate(
+        workspace=ws,
+        command_str=a["command"],
+        milestone=a.get("milestone", "M001"),
+        phase=a.get("phase", "01"),
+        task=a.get("task", "verification"),
+        files=a.get("files", []),
+    ),
+    "cs_checkpoint": _mcp_checkpoint,
+    "cs_resume": lambda ws, a: load_resume_state(ws),
+    "cs_log_turn": _mcp_log_turn,
+    "cs_research_arxiv": lambda ws, a: search_arxiv(a["query"], max_results=a.get("limit", 5)),
+    "cs_research_openalex": lambda ws, a: search_openalex(a["query"], max_results=a.get("limit", 5)),
+    "cs_research_local": lambda ws, a: search_local_papers(ws, a["query"], max_results=a.get("limit", 10)),
+    "cs_deep_research": _mcp_deep_research,
+    "cs_style_learn": lambda ws, a: record_style_rule(
+        rule_text=a["rule"],
+        domain=a.get("domain") or infer_domain(ws),
+        category=a.get("category", "preference"),
+        pin=a.get("pin", False),
+    ),
+    "cs_style_prompt": lambda ws, a: {
+        "domain": a.get("domain") or infer_domain(ws),
+        "prompt": format_style_prompt(
+            domain=a.get("domain") or infer_domain(ws),
+            max_rules=a.get("max_rules", 10),
+            exemplars=a.get("exemplars", 2),
+        ),
+    },
+    "cs_style_accept": _mcp_style_accept,
+}
 
 
 def handle_tool_call(tool_name: str, arguments: Dict[str, Any]) -> Any:
     ws_str = arguments.get("workspace", ".")
     workspace = find_workspace(Path(ws_str).resolve())
-
-    if tool_name == "cs_fetch_symbol":
-        return fetch_symbol_data(workspace, arguments["name"], arguments.get("limit", 5))
-
-    elif tool_name == "cs_fetch_outline":
-        return fetch_outline_data(workspace, arguments["file"])
-
-    elif tool_name == "cs_fetch_slice":
-        return fetch_file_slice_data(workspace, arguments["file"], arguments["start"], arguments["end"])
-
-    elif tool_name == "cs_fetch_context":
-        return fetch_context_data(workspace, arguments["query"])
-
-    elif tool_name == "cs_fetch_callers":
-        return fetch_call_graph_data(workspace, arguments["name"])
-
-    elif tool_name == "cs_fetch_turns":
-        return fetch_turn_history_data(workspace, arguments.get("limit", 5))
-
-    elif tool_name == "cs_sync_codebase":
-        return sync_codebase_state(workspace)
-
-    elif tool_name == "cs_run_gate":
-        return run_verification_gate(
-            workspace=workspace,
-            command_str=arguments["command"],
-            milestone=arguments.get("milestone", "M001"),
-            phase=arguments.get("phase", "01"),
-            task=arguments.get("task", "verification"),
-            files=arguments.get("files", []),
-        )
-
-    elif tool_name == "cs_checkpoint":
-        path = create_checkpoint(
-            workspace=workspace,
-            milestone=arguments.get("milestone", "M001"),
-            phase=arguments.get("phase", "Phase 1"),
-            task=arguments.get("task", "Task 1"),
-            next_todo=arguments["next"]
-        )
-        return {
-            "status": "ok",
-            "checkpoint_file": str(path),
-            "milestone": arguments.get("milestone", "M001"),
-            "next": arguments["next"]
-        }
-
-    elif tool_name == "cs_resume":
-        return load_resume_state(workspace)
-
-    elif tool_name == "cs_log_turn":
-        aid = log_turn_action(
-            workspace=workspace,
-            session_id="mcp-session",
-            milestone=arguments.get("milestone", "M001"),
-            phase=arguments.get("phase", "01"),
-            task=arguments.get("task", "task-01"),
-            action_type=arguments.get("type", "EXECUTION"),
-            description=arguments["description"],
-            status=arguments.get("status", "SUCCESS"),
-            files_touched=arguments.get("files", []),
-            summary=arguments.get("summary", "")
-        )
-        return {"status": "ok", "action_id": aid}
-
-    elif tool_name == "cs_research_arxiv":
-        return search_arxiv(arguments["query"], max_results=arguments.get("limit", 5))
-
-    elif tool_name == "cs_research_openalex":
-        return search_openalex(arguments["query"], max_results=arguments.get("limit", 5))
-
-    elif tool_name == "cs_research_local":
-        return search_local_papers(workspace, arguments["query"], max_results=arguments.get("limit", 10))
-
-    elif tool_name == "cs_deep_research":
-        if arguments.get("use_gemini_api"):
-            return run_gemini_deep_research(prompt=arguments["query"])
-        return run_local_deep_research(
-            workspace=workspace,
-            query=arguments["query"],
-            max_results=arguments.get("limit", 5),
-            include_arxiv=arguments.get("include_arxiv", True),
-            include_openalex=arguments.get("include_openalex", True),
-            record_to_db=True,
-            output_path=arguments.get("output_path"),
-        )
-
-    else:
+    handler = _TOOL_HANDLERS.get(tool_name)
+    if handler is None:
         raise ValueError(f"Unknown tool: {tool_name}")
+    return handler(workspace, arguments)
+
+
+def _handle_jsonrpc_request(req: Dict[str, Any]) -> Any:
+    req_id, method, params = req.get("id"), req.get("method"), req.get("params", {})
+    if method == "notifications/initialized":
+        return None
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION}, "capabilities": {"tools": {}}},
+        }
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        try:
+            data = handle_tool_call(params.get("name"), params.get("arguments", {}))
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps(data, indent=2)}], "isError": False}}
+        except Exception as e:
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": f"Error: {str(e)}"}], "isError": True}}
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
 def run_stdio_server():
@@ -344,67 +427,14 @@ def run_stdio_server():
         line = line.strip()
         if not line:
             continue
-
         try:
             req = json.loads(line)
-        except Exception:
+        except json.JSONDecodeError:
             continue
-
-        req_id = req.get("id")
-        method = req.get("method")
-        params = req.get("params", {})
-
-        if method == "initialize":
-            res = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                    "capabilities": {"tools": {}}
-                }
-            }
-        elif method == "notifications/initialized":
-            continue
-        elif method == "tools/list":
-            res = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"tools": TOOLS}
-            }
-        elif method == "tools/call":
-            tool_name = params.get("name")
-            args = params.get("arguments", {})
-            try:
-                data = handle_tool_call(tool_name, args)
-                res = {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [
-                            {"type": "text", "text": json.dumps(data, indent=2)}
-                        ],
-                        "isError": False
-                    }
-                }
-            except Exception as e:
-                res = {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": f"Error: {str(e)}"}],
-                        "isError": True
-                    }
-                }
-        else:
-            res = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32601, "message": f"Method not found: {method}"}
-            }
-
-        sys.stdout.write(json.dumps(res) + "\n")
-        sys.stdout.flush()
+        res = _handle_jsonrpc_request(req)
+        if res is not None:
+            sys.stdout.write(json.dumps(res) + "\n")
+            sys.stdout.flush()
 
 
 def main():

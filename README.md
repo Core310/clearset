@@ -50,8 +50,8 @@ git clone https://github.com/Core310/clearset.git ~/.local/share/clearset
 ~/.local/share/clearset/install.sh
 ```
 
-This installs ten CLI wrappers into `~/.local/bin/`:
-- `cs` — Core lifecycle engine (init, map, query, plan, swarm, checkpoint, clear, resume)
+This installs eleven CLI wrappers into `~/.local/bin/`:
+- `cs` — Core lifecycle engine (init, map, query, plan, swarm, checkpoint, clear, resume, style)
 - `cs-fetch` — Token-budgeted code, symbol, and outline retriever
 - `cs-sync` — Git-diff AST auto-synchronizer
 - `cs-gate` — Deterministic test runner, failure tracking, and fast git auto-rollback
@@ -60,9 +60,10 @@ This installs ten CLI wrappers into `~/.local/bin/`:
 - `cs-audit` — Code quality grader and Jupyter notebook execution & numerical alignment gate
 - `cs-stagger` — Proof-of-work human commit timeline engine
 - `cs-research` — Discovery-first academic literature engine and Gemini Deep Research agent
+- `cs-style` — Cross-workspace writing style memory (`~/.cs/style_memory.db`)
 - `cs-mcp` — Model Context Protocol (MCP) JSON-RPC stdio server
 
-Legacy symlinks (`cta`, `cta-fetch`, `cta-gate`, `cta-cleanup`, `cta-hook`, `cta-audit`, `cta-stagger`, `cta-research`) are also created for backward compatibility.
+Legacy symlinks (`cta`, `cta-fetch`, `cta-gate`, `cta-cleanup`, `cta-hook`, `cta-audit`, `cta-stagger`, `cta-research`, `cta-style`) are also created for backward compatibility.
 
 ---
 
@@ -161,6 +162,24 @@ cs resume
 ```
 Restores the active milestone, phase, task, recent actions, and open issues in milliseconds.
 
+### 9. Incremental Writing Style Memory (`cs-style`)
+Learns domain-scoped writing preferences, accepted samples, and revision diffs across projects in `~/.cs/style_memory.db`:
+
+```bash
+# Load active rules, targets, and excerpts for the current workspace domain
+cs style prompt
+
+# Record a preference (promotes from candidate to active after >= 2 confirmations, or with --pin)
+cs style learn --rule "Keep section headers concise (2-3 words max)" --category formatting
+
+# Learn from finalized human-edited files or before/after revision pairs
+cs style accept submission.md --before initial_draft.md
+cs style diff initial_draft.md submission.md
+
+# Inspect lifecycle events (created, promoted, superseded, archived)
+cs style history --limit 20
+```
+
 ---
 
 ## Python API
@@ -208,7 +227,7 @@ Example `mcpServers` configuration:
 }
 ```
 
-Exposed MCP tools (`15` tools):
+Exposed MCP tools (`18` tools):
 - `cs_fetch_symbol` — Retrieve exact function or class signatures
 - `cs_fetch_outline` — Retrieve high-level file outline
 - `cs_fetch_slice` — Read an exact line range from a target file
@@ -224,6 +243,9 @@ Exposed MCP tools (`15` tools):
 - `cs_research_openalex` — Query OpenAlex citation-ranked works and reconstruct inverted abstracts
 - `cs_research_local` — Scan local workspace PDFs (`pdftotext`), Markdown notes, and BibTeX files
 - `cs_deep_research` — Run discovery-first literature synthesis or Gemini Deep Research (`deep-research-max-preview-04-2026`) and log to `cs_turns.db`
+- `cs_style_learn` — Record an explicit writing style preference into `~/.cs/style_memory.db`
+- `cs_style_prompt` — Retrieve domain-scoped learned rules, stylometric targets, and accepted excerpts
+- `cs_style_accept` — Learn style signals and revision rules from an accepted file or before/after diff
 
 Machine-readable JSON schema is available in [`clearset.manifest.json`](clearset.manifest.json), and the full operational manual is located in [`docs/GEMINI_SKILLS_BOOKLET.md`](docs/GEMINI_SKILLS_BOOKLET.md).
 
@@ -256,7 +278,7 @@ cs swarm-report --task-id "t-1" --status "PASSED" --exit-code 0
 
 ## ClearSet Skills
 
-The repository includes 18 agent skills:
+The repository includes 19 agent skills:
 
 | Skill | Role | Key Command |
 | :--- | :--- | :--- |
@@ -278,12 +300,13 @@ The repository includes 18 agent skills:
 | **`canvas-submit`** | Pre-submission numerical gate & Canvas REST API uploader | `canvas-submit submit <file>` |
 | **`cs-research`** | Discovery-first academic literature & Gemini Deep Research engine | `cs-research deep "<query>"` |
 | **`cs-litert`** | Google AI Edge LiteRT conversion, quantization & Edge TPU NPU gate | `cs-gate "python3 scripts/verify_litert_int8.py"` |
+| **`cs-style`** | Global cross-workspace writing style memory & diff learner | `cs style prompt`, `cs style learn` |
 
 ---
 
 ## Testing
 
-Run the full unit test suite ($15$ tests across core engine, worktrees, rollback gates, and deep research) with Python standard library `unittest`:
+Run the full unit test suite ($25$ tests across core engine, worktrees, rollback gates, deep research, and style memory) with Python standard library `unittest`:
 
 ```bash
 python3 -m unittest discover -s tests -v

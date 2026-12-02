@@ -65,8 +65,9 @@ install_cs() {
   CS_AUDIT="${REPO_ROOT}/bin/cs_audit.py"
   CS_STAGGER="${REPO_ROOT}/bin/cs_stagger.py"
   CS_RESEARCH="${REPO_ROOT}/bin/cs_research.py"
+  CS_STYLE="${REPO_ROOT}/bin/cs_style.py"
 
-  chmod +x "${CS_ENGINE}" "${CS_FETCH}" "${CS_CLEANUP}" "${CS_SYNC}" "${CS_GATE}" "${CS_MCP}" "${CS_HOOK}" "${CS_AUDIT}" "${CS_STAGGER}" "${CS_RESEARCH}"
+  chmod +x "${CS_ENGINE}" "${CS_FETCH}" "${CS_CLEANUP}" "${CS_SYNC}" "${CS_GATE}" "${CS_MCP}" "${CS_HOOK}" "${CS_AUDIT}" "${CS_STAGGER}" "${CS_RESEARCH}" "${CS_STYLE}"
 
   # 1. Create executable wrapper for cs in ~/.local/bin
   cat <<WRAPPER > "${BIN_DIR}/cs"
@@ -148,7 +149,15 @@ exec python3 "${CS_RESEARCH}" "\$@"
 WRAPPER
   chmod +x "${BIN_DIR}/cs-research"
 
-  # 10. Backward-compatible aliases for legacy cta commands
+  # 10. Create executable wrapper for cs-style in ~/.local/bin
+  cat <<WRAPPER > "${BIN_DIR}/cs-style"
+#!/usr/bin/env bash
+export PYTHONPATH="${REPO_ROOT}:\${PYTHONPATH:-}"
+exec python3 "${CS_STYLE}" "\$@"
+WRAPPER
+  chmod +x "${BIN_DIR}/cs-style"
+
+  # 11. Backward-compatible aliases for legacy cta commands
   ln -sf "${BIN_DIR}/cs" "${BIN_DIR}/cta"
   ln -sf "${BIN_DIR}/cs-fetch" "${BIN_DIR}/cta-fetch"
   ln -sf "${BIN_DIR}/cs-cleanup" "${BIN_DIR}/cta-cleanup"
@@ -157,6 +166,7 @@ WRAPPER
   ln -sf "${BIN_DIR}/cs-audit" "${BIN_DIR}/cta-audit"
   ln -sf "${BIN_DIR}/cs-stagger" "${BIN_DIR}/cta-stagger"
   ln -sf "${BIN_DIR}/cs-research" "${BIN_DIR}/cta-research"
+  ln -sf "${BIN_DIR}/cs-style" "${BIN_DIR}/cta-style"
 
   echo "Installed CLI binaries into ${BIN_DIR}:"
   echo "  - cs          (primary state engine)"

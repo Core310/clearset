@@ -26,7 +26,7 @@ flowchart TD
 
 ---
 
-## 2. ClearSet Core Engineering Skills (18 Skills)
+## 2. ClearSet Core Engineering Skills (19 Skills)
 
 ClearSet is the domain-agnostic software engineering substrate. It offloads repository AST indexing, turn tracking, and deterministic gates to local SQLite databases.
 
@@ -174,9 +174,17 @@ ClearSet is the domain-agnostic software engineering substrate. It offloads repo
 - **Gate**: $0$ CPU fallback partitions on NPU delegate and Cosine Similarity $\ge 0.99$ post-quantization.
 - **Example**: `cs-gate "python3 scripts/verify_litert_int8.py"`
 
+### cs-style
+- **Role**: Cross-workspace writing style memory and revision diff learner.
+- **Purpose**: Stores domain-scoped writing preferences, accepted excerpts, and rule edit history in `~/.cs/style_memory.db`, promoting recurring rules across sessions and domains while keeping single-document artifacts isolated.
+- **CLI**: `cs style {learn|accept|diff|show|prompt|rebuild|forget|history}`
+- **Inputs**: Rule strings, finalized `.md`/`.txt`/`.tex`/`.ipynb` deliverables, or `before`/`after` file pairs.
+- **Gate**: Rules require $\ge 2$ confirmations or `--pin` before promotion; `cs audit` evaluates learned domain signals and avoided phrases.
+- **Example**: `cs style prompt --domain aiethics`
+
 ---
 
-## 3. CTA Academic Overlay Skills (17 Aliases)
+## 3. CTA Academic Overlay Skills (18 Aliases)
 
 CTA provides personal academic adaptations, Canvas integrations, and proof-of-work generators mapped directly onto the ClearSet core engine:
 
@@ -199,6 +207,7 @@ CTA provides personal academic adaptations, Canvas integrations, and proof-of-wo
 | `cta-swarm` | `cs-swarm` | Coordinates parallel problem-solving subagents on homework sets |
 | `cta-research` | `cs-research` | Synthesizes thesis/coursework literature from local PDFs, OpenAlex, and arXiv |
 | `cta-litert` | `cs-litert` | Enforces thesis Track A on-device 2D CNN LiteRT and Edge TPU invariants |
+| `cta-style` | `cs-style` | Loads and updates domain-scoped student writing style in `~/.cs/style_memory.db` |
 
 ---
 

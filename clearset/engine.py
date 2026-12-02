@@ -1290,12 +1290,29 @@ def log_learning_or_concern(
     entry_id = cur.lastrowid
     conn.commit()
     conn.close()
+
+    if category.lower() in {"style", "writing", "voice", "formatting"}:
+        from clearset.style import infer_domain, record_style_rule
+
+        rule_msg = title if (not details or details == title) else f"{title}: {details}"
+        record_style_rule(
+            rule_msg,
+            domain=infer_domain(workspace),
+            category=category.lower(),
+            source="log_learning",
+        )
+
     return entry_id or 0
 
 
 def create_checkpoint(
     workspace: Path, milestone: str, phase: str, task: str, next_todo: str
 ) -> Path:
+    from clearset.style_cli import flush_workspace_style_diffs
+
+    if (workspace / ".cs" / "style_baselines.json").exists():
+        flush_workspace_style_diffs(workspace)
+
     turns_db = get_turns_db_path(workspace)
     init_turns_db(turns_db)
 
@@ -1406,11 +1423,22 @@ def load_resume_state(workspace: Path) -> Dict[str, Any]:
         unresolved_concerns = [dict(r) for r in cur.fetchall()]
         conn.close()
 
+    from clearset.style import format_style_prompt, get_style_summary, infer_domain
+
+    style_domain = infer_domain(workspace)
+    style_summary = get_style_summary(domain=style_domain, include_candidates=False)
+    style_prompt = ""
+    if style_summary["rules"] or style_summary["profile"]:
+        style_prompt = format_style_prompt(domain=style_domain)
+        content = content.rstrip() + "\n\n" + style_prompt + "\n"
+
     return {
         "resume_content": content,
         "recent_actions": recent_actions,
         "unresolved_concerns": unresolved_concerns,
         "resume_file": str(resume_file),
+        "style_profile": style_summary,
+        "style_prompt": style_prompt,
     }
 
 
@@ -2254,6 +2282,10 @@ def main():
         "update", help="Update ClearSet to latest upstream commit"
     )
 
+    from clearset.style_cli import register_style_subparser
+
+    register_style_subparser(subparsers)
+
     args = parser.parse_args()
     workspace = Path(args.workspace).resolve()
 
@@ -2670,6 +2702,11 @@ def main():
             sys.exit(1)
         res = subprocess.run(["bash", str(updater_script)])
         sys.exit(res.returncode)
+
+    elif args.command == "style":
+        from clearset.style_cli import handle_style_cli
+
+        handle_style_cli(args, workspace)
 
     else:
         parser.print_help()

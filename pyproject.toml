@@ -27,6 +27,7 @@ cs-hook = "clearset.hook:main"
 cs-audit = "clearset.audit:main"
 cs-stagger = "clearset.stagger:main"
 cs-research = "clearset.research:main"
+cs-style = "clearset.style_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

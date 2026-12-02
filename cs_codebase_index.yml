@@ -1,17 +1,17 @@
 # ClearSet Codebase Map & RAG Query Guide
 clearset_version: '1.0'
 database: '.cs/cs_codebase.db'
-last_updated: '2026-11-09T07:58:41.986928+00:00Z'
-git_commit: 'a86d187b32802f26104e05c88832fa33ba6d92b8'
+last_updated: '2026-12-02T23:26:01.050849+00:00Z'
+git_commit: 'a485c46fc405c5f3e557896409e85d9b2c3c2cd8'
 stats:
-  total_indexed_files: 70
-  total_symbols: 208
+  total_indexed_files: 75
+  total_symbols: 409
 
 domain_tags:
   testing:
     category: 'layer'
-    matching_entities: 3
-    sample_targets: ["skills/cs-planner/examples/spec_driven_planning_example.md", "tests/test_clearset.py", "tests/test_research.py"]
+    matching_entities: 4
+    sample_targets: ["skills/cs-planner/examples/spec_driven_planning_example.md", "tests/test_clearset.py", "tests/test_research.py", "tests/test_style.py"]
 
 query_templates:
   find_symbol: "SELECT file_path, name, kind, signature, line_start FROM symbols WHERE name LIKE '%{SYMBOL}%';"

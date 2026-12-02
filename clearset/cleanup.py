@@ -46,6 +46,12 @@ IGNORED_DIRS = {
     "photos",
     "jetbrains",
     "lost+found",
+    "data",
+    "config",
+    "caddy_data",
+    "caddy_config",
+    "etc-pihole",
+    "etc-dnsmasq.d",
 }
 SOURCE_EXTS = {".py", ".sh", ".yml", ".yaml", ".js", ".ts", ".c", ".cpp", ".rs"}
 

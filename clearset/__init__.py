@@ -55,9 +55,32 @@ from clearset.research import (
     run_local_deep_research,
     format_research_markdown,
 )
+from clearset.style import (
+    record_style_rule,
+    record_accepted_sample,
+    record_revision_diff,
+    format_style_prompt,
+    get_style_summary,
+    get_learned_voice_signals,
+    get_learned_avoid_patterns,
+    get_style_history,
+    infer_domain,
+    forget_style_rule,
+)
 
 __version__ = "1.3.0"
 __all__ = [
+    # Style Memory
+    "record_style_rule",
+    "record_accepted_sample",
+    "record_revision_diff",
+    "format_style_prompt",
+    "get_style_summary",
+    "get_learned_voice_signals",
+    "get_learned_avoid_patterns",
+    "get_style_history",
+    "infer_domain",
+    "forget_style_rule",
     # Research & Academic Discovery
     "parse_arxiv_atom_xml",
     "search_arxiv",

@@ -1,17 +1,17 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-11-09T07:58:41.987353+00:00Z'
+last_updated: '2026-12-02T23:26:01.051212+00:00Z'
 root: '.'
 
 directories:
   clearset:
     layer: 'general'
     tags: []
-    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/mcp.py", "clearset/research.py", "clearset/gate.py"]
+    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/mcp.py", "clearset/research.py", "clearset/style_analyzer.py"]
   clearset/egg-info:
     layer: 'general'
     tags: []
-    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/PKG-INFO", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/entry_points.txt"]
+    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/PKG-INFO"]
   docs:
     layer: 'general'
     tags: []
@@ -103,7 +103,7 @@ directories:
   skills/cs-resume:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-resume/SKILL.md", "skills/cs-resume/README.md"]
+    primary_files: ["skills/cs-resume/README.md", "skills/cs-resume/SKILL.md"]
   skills/cs-resume/examples:
     layer: 'general'
     tags: []
@@ -112,6 +112,10 @@ directories:
     layer: 'general'
     tags: []
     primary_files: ["skills/cs-stagger/SKILL.md"]
+  skills/cs-style:
+    layer: 'general'
+    tags: []
+    primary_files: ["skills/cs-style/SKILL.md"]
   skills/cs-swarm:
     layer: 'general'
     tags: []
@@ -127,4 +131,4 @@ directories:
   tests:
     layer: 'testing'
     tags: ["testing"]
-    primary_files: ["tests/test_clearset.py", "tests/test_research.py"]
+    primary_files: ["tests/test_clearset.py", "tests/test_research.py", "tests/test_style.py"]

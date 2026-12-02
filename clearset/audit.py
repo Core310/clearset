@@ -35,7 +35,7 @@ CRITICAL_AI_CLICHES = [
     "seamlessly", "fosters", "harnesses", "holistic", "spearheaded",
     "intricacies", "cornerstone", "game-changer", "realm of", "in today's",
     "in conclusion", "to summarize", "in summary", "plays a vital role",
-    "a myriad of", "it is important to remember", "crucial"
+    "a myriad of", "it is important to remember", "crucial", "again note"
 ]
 
 SUSPICIOUS_AI_TRANSITIONS = [
@@ -45,11 +45,10 @@ SUSPICIOUS_AI_TRANSITIONS = [
 ]
 
 ARIKA_VOICE_SIGNALS = [
-    "mechanism", "feedback loop", "incentive", "bonus", "quant", "dataset",
-    "edge", "tpu", "npu", "latency", "int8", "int16", "litert", "buffer",
-    "tensor", "pipeline", "yolo", "coordinates", "zed", "docker compose",
-    "hence,", "next,", "however,", "in this context,", "the goal is",
-    "black-box", "grounding", "tradeoff", "inference", "throughput"
+    "mechanism", "feedback loop", "incentive", "tradeoff", "dataset",
+    "actually", "honestly", "in practice", "however,", "instead,",
+    "because", "unless", "for example", "turns out", "the catch",
+    "black-box", "latency", "throughput", "pipeline"
 ]
 
 
@@ -84,8 +83,12 @@ def read_content(source: str) -> str:
         text = f.read()
 
     if source.lower().endswith(".tex"):
-        text = re.sub(r'\\[a-zA-Z]+(\[[^\]]*\])?(\{[^\}]*\})?', ' ', text)
-        text = re.sub(r'[{}\\%]', ' ', text)
+        text = re.sub(r'%.*$', '', text, flags=re.MULTILINE)
+        text = re.sub(r'\\documentclass[\s\S]*?\\begin\{document\}', '', text)
+        text = re.sub(r'\\(?:begin|end)\{[^}]+\}', ' ', text)
+        text = re.sub(r'\\[a-zA-Z]+\*?(\[[^\]]*\])?(\{[^\}]*\})?', ' ', text)
+        text = re.sub(r'[{}\\]', ' ', text)
+        text = re.sub(r'\n{3,}', '\n\n', text)
 
     return text
 
@@ -121,29 +124,45 @@ def extract_paragraphs(text: str) -> List[str]:
 # ==============================================================================
 # SENTENCE BUCKET CLASSIFICATION
 # ==============================================================================
-def classify_sentence(sentence: str, prev_len: int = 0) -> Tuple[str, str, int]:
+def classify_sentence(
+    sentence: str,
+    prev_len: int = 0,
+    extra_signals: Optional[List[str]] = None,
+    avoid_patterns: Optional[List[str]] = None,
+    prev_starter: str = "",
+) -> Tuple[str, str, int]:
     """
     Classifies a sentence into:
-    - 🔴 RED: Obvious AI cliché or unvaried dead-zone cadence (18-24w with ~0 delta)
-    - 🟡 YELLOW: Neutral academic sentence
-    - 🟢 GREEN: High burstiness (very short or very long), domain anchors, numbers, or technical signals
+    - 🔴 RED: Obvious AI cliché, avoided domain phrase, or monotonous dead-zone cadence
+    - 🟡 YELLOW: Neutral academic sentence or suspicious transition
+    - 🟢 GREEN: High burstiness (very short or very long), domain anchors, numbers, or learned voice signals
     """
     words = re.findall(r'\b[a-zA-Z0-9_\'-]+\b', sentence.lower())
     length = len(words)
     delta = abs(length - prev_len) if prev_len > 0 else 5
+    lower_s = sentence.lower()
 
-    # Check for hard red clichés
     for c in CRITICAL_AI_CLICHES:
-        pattern = r'\b' + re.escape(c) + r'\b'
-        if re.search(pattern, sentence.lower()):
+        if re.search(r'\b' + re.escape(c) + r'\b', lower_s):
             return "RED", f"Contains blatant AI cliché '{c}'", length
 
-    # Check for typical ChatGPT dead-zone with monotonous delta
-    if 18 <= length <= 24 and delta <= 2:
+    for ap in (avoid_patterns or []):
+        pat = r'\b' + re.escape(ap.rstrip(',')) + r'\b'
+        if re.search(pat, lower_s):
+            return "RED", f"Contains domain-avoided phrase '{ap}'", length
+
+    has_suspicious = any(re.search(r'\b' + re.escape(t) + r'\b', lower_s) for t in SUSPICIOUS_AI_TRANSITIONS)
+    starter = words[0] if words else ""
+    repeated_starter = bool(starter and prev_starter and starter == prev_starter)
+
+    if (18 <= length <= 24 and delta <= 2) or (16 <= length <= 25 and delta <= 2 and (has_suspicious or repeated_starter)):
         return "RED", f"Dead-zone cadence ({length} words, low delta {delta}w)", length
 
-    # Check for green indicators
-    has_voice = any(sig in sentence.lower() for sig in ARIKA_VOICE_SIGNALS)
+    if has_suspicious:
+        return "YELLOW", "Contains suspicious AI transition", length
+
+    signals = ARIKA_VOICE_SIGNALS + (extra_signals or [])
+    has_voice = any(sig in lower_s for sig in signals)
     has_numbers = bool(re.search(r'\b\d+(\.\d+)?%?\b', sentence))
     is_bursty = (length <= 10 or length >= 32 or delta >= 8)
 
@@ -173,6 +192,7 @@ def _compute_metrics_and_score(
     green_pct = bucket_counts["GREEN"] / total_s if total_s else 0
 
     banned_found = [c for c in CRITICAL_AI_CLICHES if re.search(r'\b' + re.escape(c) + r'\b', text.lower())]
+    bold_bullet_labels = re.findall(r'^\s*-\s+\*\*[^*\n]+\*\*\s*:', text, flags=re.MULTILINE)
 
     raw_ai_prob = (red_pct * 0.70) + (len(banned_found) * 0.12)
     if cv >= 0.40 or avg_delta >= 6.0:
@@ -190,13 +210,18 @@ def _compute_metrics_and_score(
         "avg_sentence_delta": round(avg_delta, 2),
         "banned_cliches_count": len(banned_found),
         "banned_words_found": banned_found,
+        "bold_bullet_labels_count": len(bold_bullet_labels),
     }
     return ai_prob, human_prob, passed, metrics
 
 
-def evaluate_text(text: str) -> Dict[str, Any]:
+def evaluate_text(text: str, domain: str = "general") -> Dict[str, Any]:
+    from clearset.style import get_learned_avoid_patterns, get_learned_voice_signals
+
     sentences = split_sentences(text)
     words = re.findall(r'\b[a-zA-Z0-9_\'-]+\b', text.lower())
+    learned_signals = get_learned_voice_signals(domain=domain)
+    avoid_patterns = get_learned_avoid_patterns(domain=domain)
 
     if not sentences:
         return {
@@ -213,10 +238,15 @@ def evaluate_text(text: str) -> Dict[str, Any]:
     sentence_classifications = []
     red_sentences = []
     prev_len = 0
+    prev_starter = ""
     sentence_lengths = []
 
     for idx, s in enumerate(sentences, start=1):
-        bucket, reason, s_len = classify_sentence(s, prev_len)
+        bucket, reason, s_len = classify_sentence(
+            s, prev_len, extra_signals=learned_signals, avoid_patterns=avoid_patterns, prev_starter=prev_starter
+        )
+        s_words = re.findall(r'\b[a-zA-Z0-9_\'-]+\b', s.lower())
+        prev_starter = s_words[0] if s_words else ""
         sentence_lengths.append(s_len)
         prev_len = s_len
         bucket_counts[bucket] += 1
@@ -236,6 +266,7 @@ def evaluate_text(text: str) -> Dict[str, Any]:
         sentence_lengths, bucket_counts, text
     )
     metrics["total_words"] = len(words)
+    metrics["lexical_diversity"] = round(len(set(words)) / len(words), 3) if words else 0.0
     verdict = "PASS" if passed else "BLOCKED"
 
     return {
@@ -257,16 +288,23 @@ def audit_document(
     phase: str = "01",
     task: str = "audit",
 ) -> Dict[str, Any]:
+    from clearset.style import infer_domain
+    from clearset.style_cli import cache_draft_baseline
+
     text = read_content(source_path_or_text)
-    eval_res = evaluate_text(text)
-    
-    target_name = os.path.basename(source_path_or_text) if os.path.exists(source_path_or_text) else "inline_text"
+    file_exists = os.path.exists(source_path_or_text)
+    workspace = find_workspace(Path(source_path_or_text).parent) if file_exists else None
+    domain = infer_domain(workspace, source_path_or_text) if file_exists else "general"
+    eval_res = evaluate_text(text, domain=domain)
+    eval_res["domain"] = domain
+
+    target_name = os.path.basename(source_path_or_text) if file_exists else "inline_text"
     eval_res["target"] = target_name
-    
-    if record_to_db and os.path.exists(source_path_or_text):
-        workspace = find_workspace(Path(source_path_or_text).parent)
+
+    if record_to_db and file_exists and workspace is not None:
         turns_db = get_turns_db_path(workspace)
         if turns_db.exists():
+            cache_draft_baseline(workspace, Path(source_path_or_text), text)
             status_str = "SUCCESS" if eval_res["passed"] else "FAILED"
             desc = f"AI Defense Gate audit: {target_name} -> {eval_res['verdict']} (AI: {eval_res['ai_probability']*100:.1f}%, Human: {eval_res['human_probability']*100:.1f}%)"
             log_turn_action(
@@ -588,8 +626,12 @@ class NotebookAuditor:
         elif unaligned:
             self.warnings.append(f"{len(unaligned)} cited numbers could not be directly matched to code output")
 
+        from clearset.style import infer_domain
+
+        nb_ws = find_workspace(Path(self.filepath).parent) if os.path.exists(self.filepath) else None
+        nb_domain = infer_domain(nb_ws, self.filepath) if os.path.exists(self.filepath) else "general"
         all_md_text = "\n\n".join("".join(c.get("source", [])) for c in cells if c.get("cell_type") == "markdown")
-        ai_res = evaluate_text(all_md_text)
+        ai_res = evaluate_text(all_md_text, domain=nb_domain)
         if not ai_res["passed"]:
             self.issues.append(f"AI Defense Gate violation: AI Risk {ai_res['ai_probability']*100:.1f}%, Red Buckets {ai_res['bucket_counts']['RED']}")
 

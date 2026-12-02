@@ -184,7 +184,8 @@
         "swarm-claim": "Claim next available pending task from swarm ledger",
         "swarm-report": "Report verification result and status for claimed task",
         "swarm-post-msg": "Post typed contract / message to swarm bus",
-        "swarm-status": "Display progress and task status of swarm runs"
+        "swarm-status": "Display progress and task status of swarm runs",
+        "style": "Learn, query, and manage cross-project writing style memory (learn, accept, diff, show, prompt, rebuild, forget, history)"
       }
     },
     "cs-fetch": {
@@ -227,9 +228,13 @@
       "path": "~/.local/bin/cs-research",
       "description": "Discovery-first academic literature engine (arXiv, OpenAlex, local PDFs) & Gemini Deep Research API client"
     },
+    "cs-style": {
+      "path": "~/.local/bin/cs-style",
+      "description": "Cross-workspace SQLite style memory (~/.cs/style_memory.db) learning domain preferences, revision diffs, and conflict history (--json supported)"
+    },
     "cs-mcp": {
       "path": "~/.local/bin/cs-mcp",
-      "description": "Standard Model Context Protocol (MCP) JSON-RPC stdio server"
+      "description": "Standard Model Context Protocol (MCP) JSON-RPC stdio server (18 tools including style memory)"
     }
   }
 }

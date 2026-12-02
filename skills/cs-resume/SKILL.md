@@ -9,7 +9,7 @@ You are the ClearSet Session Resume Agent. Upon starting a new session or after 
 
 <process>
 1. **Locate `RESUME HERE.md`**: Verify `RESUME HERE.md` exists in the workspace.
-2. **Execute Resume**: Run `cs resume` to pull recent actions and unresolved concerns from SQLite.
+2. **Execute Resume**: Run `cs resume` to pull recent actions, unresolved concerns from SQLite, and the active domain's learned writing style brief (if recorded).
 3. **Targeted Code Context**: Use `cs-fetch symbol` or `cs-fetch outline` only for the immediate next task's target files.
 4. **Present Immediate Continuation**: Greet the user with active MILESTONE, Phase, Task, unresolved concerns, and the immediate next action.
 </process>

@@ -80,21 +80,44 @@ class CommitStaggerEngine:
         files_to_commit: List[str],
         start_date: Optional[datetime] = None,
         days_span: int = 2,
+        messages: Optional[List[str]] = None,
+        style: str = "student",
     ) -> List[Dict[str, Any]]:
         """Generate realistic progressive commit messages and timestamps."""
         if not start_date:
             start_date = datetime.now(self.tz) - timedelta(days=days_span + 1)
 
-        commit_templates = [
-            f"Initialize {assignment_name} template and problem outline",
-            f"Draft problem 1 solution and initial derivations for {assignment_name}",
-            f"Complete core math proofs and intermediate formulas",
-            f"Implement algorithmic solution and add test verifications",
-            f"Add discussion, error analysis, and edge case responses",
-            f"Final polish: refine LaTeX notation, fix typos, and verify rubric",
-        ]
+        if messages:
+            selected_messages = messages
+        elif style == "student":
+            name_clean = (
+                assignment_name.lower()
+                .replace("cs5593", "")
+                .replace("cs4513", "")
+                .replace("cs4273", "")
+                .replace("independent", "")
+                .strip()
+            )
+            if not name_clean:
+                name_clean = "assignment"
+            selected_messages = [
+                f"start {name_clean} template",
+                "q1 and q2 working",
+                "finish code for q3-q5",
+                "q6 to q8",
+                "add written explanations",
+                "cleanup and check numbers",
+            ]
+        else:
+            selected_messages = [
+                f"Initialize {assignment_name} template and problem outline",
+                f"Draft problem 1 solution and initial derivations for {assignment_name}",
+                f"Complete core math proofs and intermediate formulas",
+                f"Implement algorithmic solution and add test verifications",
+                f"Add discussion, error analysis, and edge case responses",
+                f"Final polish: refine LaTeX notation, fix typos, and verify rubric",
+            ]
 
-        selected_messages = commit_templates[: max(3, len(commit_templates))]
         timeline = self.generate_timeline(len(selected_messages), start_date, days_span)
 
         plan = []
@@ -180,6 +203,8 @@ def stagger_assignment(
     milestone: str = "M001",
     phase: str = "01",
     task: str = "delivery",
+    messages: Optional[List[str]] = None,
+    style: str = "student",
 ) -> Dict[str, Any]:
     target_files = files or ["."]
     engine = CommitStaggerEngine(
@@ -192,6 +217,8 @@ def stagger_assignment(
         assignment_name=assignment_name,
         files_to_commit=target_files,
         days_span=days_span,
+        messages=messages,
+        style=style,
     )
 
     commits_created = 0
@@ -251,6 +278,8 @@ def main():
     parser.add_argument("--days", type=int, default=3, help="Number of work days to span (default: 3)")
     parser.add_argument("--start-hour", type=int, default=11, help="Work start hour (0-23, default: 11)")
     parser.add_argument("--end-hour", type=int, default=23, help="Work end hour (0-23, default: 23)")
+    parser.add_argument("--style", default="student", choices=["student", "formal"], help="Commit message style (default: student)")
+    parser.add_argument("--messages", nargs="+", help="Explicit commit messages to use")
     parser.add_argument("--apply", action="store_true", help="Execute the commits in git")
     parser.add_argument("--push", action="store_true", help="Push commits to origin main after applying")
     parser.add_argument("--no-db", action="store_true", help="Do not log action to cs_turns.db")
@@ -268,6 +297,8 @@ def main():
         apply=args.apply,
         push=args.push,
         record_to_db=not args.no_db,
+        messages=args.messages,
+        style=args.style,
     )
 
     if args.json:

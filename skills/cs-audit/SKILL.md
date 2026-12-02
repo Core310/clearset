@@ -17,7 +17,7 @@ The ClearSet Audit CLI is available in PATH as `cs audit` and `cs-audit`:
 - **Code**: Audit a code file for quality, AST bloat, and syntax via `cs audit src/engine.py`
 - **Verification**: Run quiet gatekeeper verification (exit 0 on pass, 1 on block) via `cs audit src/engine.py --verify`
 - **Notebook**: Audit a Jupyter notebook for execution completeness, numerical alignment, and AI defense via `cs audit notebook.ipynb --verify`
-- **Documentation**: Audit documentation or project deliverables via `cs audit README.md --verify`
+- **Documentation**: Audit documentation or project deliverables via `cs audit README.md --verify` (loads learned voice signals for the active domain and caches initial prose baselines in `.cs/style_baselines.json`)
 - **JSON**: Output machine-readable JSON via `cs audit src/engine.py --json`
 - **Database**: Skip database logging via `cs audit src/engine.py --no-db`
 </cli_commands>
