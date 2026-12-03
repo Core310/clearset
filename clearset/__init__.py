@@ -67,6 +67,17 @@ from clearset.style import (
     infer_domain,
     forget_style_rule,
 )
+from clearset.hub import (
+    get_hub_db_path,
+    init_hub_db,
+    sync_hub,
+    hub_resume,
+    hub_search,
+    hub_thread,
+    hub_keep,
+    hub_manage_project,
+)
+from clearset.hub_cli import format_hub_brief
 
 __version__ = "1.3.0"
 __all__ = [

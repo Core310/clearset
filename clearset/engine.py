@@ -2129,6 +2129,8 @@ def main():
     p_res = subparsers.add_parser(
         "resume", help="Bootstrap context from RESUME HERE.md and SQLite"
     )
+    p_res.add_argument("hint", nargs="?", default="", help="Optional project, course, or topic hint")
+    p_res.add_argument("--detail", choices=["brief", "verbose"], default="brief", help="Output detail level")
     p_res.add_argument("--json", action="store_true", help="Output state as JSON")
 
     p_s_dispatch = subparsers.add_parser(
@@ -2283,8 +2285,10 @@ def main():
     )
 
     from clearset.style_cli import register_style_subparser
+    from clearset.hub_cli import register_hub_subparser
 
     register_style_subparser(subparsers)
+    register_hub_subparser(subparsers)
 
     args = parser.parse_args()
     workspace = Path(args.workspace).resolve()
@@ -2410,14 +2414,16 @@ def main():
             print("You can now safely reset context with /clear.")
 
     elif args.command == "resume":
-        data = load_resume_state(workspace)
-        if args.json:
-            print(json.dumps(data, indent=2))
+        hint = getattr(args, "hint", "").strip()
+        if not hint and (workspace / RESUME_FILE).exists():
+            data = load_resume_state(workspace)
+            print(json.dumps(data, indent=2) if args.json else data["resume_content"])
         else:
-            if "error" in data:
-                print(f"Error: {data['error']}")
-            else:
-                print(data["resume_content"])
+            from clearset.hub import hub_resume
+            from clearset.hub_cli import format_hub_brief
+
+            data = hub_resume(hint=hint, detail=getattr(args, "detail", "brief"))
+            print(json.dumps(data, indent=2) if args.json else format_hub_brief(data))
 
     elif args.command == "swarm-dispatch":
         raw_tasks = []
@@ -2707,6 +2713,11 @@ def main():
         from clearset.style_cli import handle_style_cli
 
         handle_style_cli(args, workspace)
+
+    elif args.command == "hub":
+        from clearset.hub_cli import handle_hub_cli
+
+        handle_hub_cli(args, workspace)
 
     else:
         parser.print_help()

@@ -1,13 +1,13 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-12-02T23:36:29.005091+00:00Z'
+last_updated: '2026-12-03T01:19:11.948676+00:00Z'
 root: '.'
 
 directories:
   clearset:
     layer: 'general'
     tags: []
-    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/mcp.py", "clearset/research.py", "clearset/style_analyzer.py"]
+    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/hub_cli.py", "clearset/mcp.py", "clearset/research.py"]
   clearset/egg-info:
     layer: 'general'
     tags: []
@@ -131,4 +131,4 @@ directories:
   tests:
     layer: 'testing'
     tags: ["testing"]
-    primary_files: ["tests/test_clearset.py", "tests/test_research.py", "tests/test_style.py"]
+    primary_files: ["tests/test_clearset.py", "tests/test_research.py", "tests/test_style.py", "tests/test_hub.py"]

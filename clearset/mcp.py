@@ -40,9 +40,17 @@ from clearset.style import (
     record_accepted_sample,
     record_style_rule,
 )
+from clearset.hub import (
+    hub_keep,
+    hub_manage_project,
+    hub_resume,
+    hub_search,
+    hub_thread,
+)
+from clearset.hub_cli import format_hub_brief
 
 SERVER_NAME = "clearset-mcp"
-SERVER_VERSION = "1.3.0"
+SERVER_VERSION = "1.4.0"
 
 TOOLS = [
     {
@@ -162,11 +170,13 @@ TOOLS = [
     },
     {
         "name": "cs_resume",
-        "description": "Restore active execution state, milestone, phase, task, and open concerns after /clear in 2ms without reading files.",
+        "description": "Restore active execution state from RESUME HERE.md, or route across active projects, courses, pins, and threads when outside a workspace or given a hint.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."},
+                "hint": {"type": "string", "description": "Optional project, course, or topic hint to resume", "default": ""},
+                "detail": {"type": "string", "enum": ["brief", "verbose"], "default": "brief"}
             }
         }
     },
@@ -284,8 +294,102 @@ TOOLS = [
             },
             "required": ["file"]
         }
+    },
+    {
+        "name": "cs_hub_resume",
+        "description": "Global context router: return a token-compact resume board of active projects, courses, pinned notes, and recent threads, or match a topic hint.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "hint": {"type": "string", "description": "Optional topic, project, or course hint (e.g. 'motorcycle gear', 'capstone', 'homelab')", "default": ""},
+                "detail": {"type": "string", "enum": ["brief", "verbose"], "default": "brief"},
+                "include_deprecated": {"type": "boolean", "default": False},
+                "limit": {"type": "integer", "default": 5}
+            }
+        }
+    },
+    {
+        "name": "cs_hub_search",
+        "description": "BM25 full-text search across global projects, coursework manifests, pinned notes, and scrubbed Antigravity chat threads.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search query across past sessions, projects, or courses"},
+                "scope": {"type": "string", "enum": ["all", "projects", "courses", "pins", "threads"], "default": "all"},
+                "limit": {"type": "integer", "default": 5},
+                "detail": {"type": "string", "enum": ["brief", "verbose"], "default": "brief"},
+                "include_deprecated": {"type": "boolean", "default": False}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_hub_thread",
+        "description": "Inspect a specific past Antigravity conversation by ID/prefix without raw tool-output spam.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "conversation_id": {"type": "string", "description": "Full conversation UUID or 8-char prefix"},
+                "mode": {"type": "string", "enum": ["summary", "tail", "slice"], "default": "summary"},
+                "limit": {"type": "integer", "default": 4},
+                "step_start": {"type": "integer", "description": "Starting step_index when mode='slice'"}
+            },
+            "required": ["conversation_id"]
+        }
+    },
+    {
+        "name": "cs_hub_keep",
+        "description": "Pin, update, or resolve/supersede a cross-session topic note, decision, wishlist item, or deadline.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "topic": {"type": "string", "description": "Short topic label (e.g. 'motorcycle-gear', 'capstone-poster')"},
+                "note": {"type": "string", "description": "Concise summary of what to remember"},
+                "kind": {"type": "string", "enum": ["pin", "decision", "wishlist", "deadline"], "default": "pin"},
+                "status": {"type": "string", "enum": ["active", "resolved", "superseded"], "default": "active"},
+                "project_path": {"type": "string", "default": ""}
+            },
+            "required": ["topic", "note"]
+        }
+    },
+    {
+        "name": "cs_hub_project",
+        "description": "Register a workspace, mark status (active, paused, deprecated, archived), or trigger a root scan.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Project path or name", "default": ""},
+                "status": {"type": "string", "enum": ["active", "paused", "deprecated", "archived"]},
+                "tags": {"type": "string", "description": "Comma-separated tags"},
+                "scan": {"type": "boolean", "default": False}
+            }
+        }
     }
 ]
+
+
+def _mcp_resume(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
+    hint = (args.get("hint") or "").strip()
+    if not hint and (workspace / "RESUME HERE.md").exists():
+        return load_resume_state(workspace)
+    res = hub_resume(
+        hint=hint,
+        detail=args.get("detail", "brief"),
+        include_deprecated=bool(args.get("include_deprecated", False)),
+    )
+    res["brief_text"] = format_hub_brief(res)
+    return res
+
+
+def _mcp_hub_resume(_ws: Path, args: Dict[str, Any]) -> Dict[str, Any]:
+    res = hub_resume(
+        hint=args.get("hint", ""),
+        detail=args.get("detail", "brief"),
+        include_deprecated=bool(args.get("include_deprecated", False)),
+        limit=int(args.get("limit", 5)),
+    )
+    res["brief_text"] = format_hub_brief(res)
+    return res
 
 
 def _mcp_checkpoint(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -365,7 +469,7 @@ _TOOL_HANDLERS = {
         files=a.get("files", []),
     ),
     "cs_checkpoint": _mcp_checkpoint,
-    "cs_resume": lambda ws, a: load_resume_state(ws),
+    "cs_resume": _mcp_resume,
     "cs_log_turn": _mcp_log_turn,
     "cs_research_arxiv": lambda ws, a: search_arxiv(a["query"], max_results=a.get("limit", 5)),
     "cs_research_openalex": lambda ws, a: search_openalex(a["query"], max_results=a.get("limit", 5)),
@@ -386,6 +490,33 @@ _TOOL_HANDLERS = {
         ),
     },
     "cs_style_accept": _mcp_style_accept,
+    "cs_hub_resume": _mcp_hub_resume,
+    "cs_hub_search": lambda _ws, a: hub_search(
+        query=a["query"],
+        scope=a.get("scope", "all"),
+        limit=int(a.get("limit", 5)),
+        detail=a.get("detail", "brief"),
+        include_deprecated=bool(a.get("include_deprecated", False)),
+    ),
+    "cs_hub_thread": lambda _ws, a: hub_thread(
+        conversation_id=a["conversation_id"],
+        mode=a.get("mode", "summary"),
+        limit=int(a.get("limit", 4)),
+        step_start=a.get("step_start"),
+    ),
+    "cs_hub_keep": lambda _ws, a: hub_keep(
+        topic=a["topic"],
+        note=a["note"],
+        kind=a.get("kind", "pin"),
+        status=a.get("status", "active"),
+        project_path=a.get("project_path", ""),
+    ),
+    "cs_hub_project": lambda _ws, a: hub_manage_project(
+        path=a.get("path", ""),
+        status=a.get("status"),
+        tags=a.get("tags"),
+        scan=bool(a.get("scan", False)),
+    ),
 }
 
 
