@@ -16,12 +16,20 @@ from typing import Any, Dict, List, Optional, Tuple
 from clearset.engine import get_latest_checkpoint, parse_continue_here
 
 _USER_REQ_RE = re.compile(r"</?USER_REQUEST>", re.IGNORECASE)
-_META_BLOCK_RE = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.DOTALL | re.IGNORECASE)
-_SETTINGS_BLOCK_RE = re.compile(r"<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>", re.DOTALL | re.IGNORECASE)
+_META_BLOCK_RE = re.compile(r"<ADDITIONAL_METADATA>.*?(?:</ADDITIONAL_METADATA>|$)", re.DOTALL | re.IGNORECASE)
+_SETTINGS_BLOCK_RE = re.compile(r"<USER_SETTINGS_CHANGE>.*?(?:</USER_SETTINGS_CHANGE>|$)", re.DOTALL | re.IGNORECASE)
+_SETTINGS_TEXT_RE = re.compile(r"The user changed setting `[^`]+` from .*?(?:exact string\.|ask about it\.)", re.DOTALL)
 _SKILL_BLOCK_RE = re.compile(r"<SKILL>.*?</SKILL>", re.DOTALL | re.IGNORECASE)
 _TAG_STRIP_RE = re.compile(r"</?(?:CONTEXT|SYSTEM)[^>]*>", re.IGNORECASE)
 _SLASH_PREFIX_RE = re.compile(r"^/(?:cs-resume|cs-clear|clear|resume|compact)\b[:\s,-]*", re.IGNORECASE)
 _BOILERPLATE_ONLY = {"/cs-resume", "/cs-clear", "/clear", "resume", "cs-resume", ""}
+COURSE_ALIASES = {
+    "gender_and_global_politics": "course wgs wgs3563 womens gender studies",
+    "database_management_systems": "course dbms 4513 cs4513",
+    "data_mining": "course 5593 cs5593",
+    "ethical_and_responsible_ai": "course 4083 cs4083 5083 cs5083 ai ethics",
+    "capstone_software_engineering": "course 4273 cs4273 capstone",
+}
 
 
 def _iso_from_mtime(mtime: float) -> str:
@@ -32,6 +40,7 @@ def clean_user_text(raw: str) -> str:
     """Strip Antigravity XML wrappers, metadata blocks, and slash command boilerplate."""
     text = _META_BLOCK_RE.sub("", raw or "")
     text = _SETTINGS_BLOCK_RE.sub("", text)
+    text = _SETTINGS_TEXT_RE.sub("", text)
     text = _SKILL_BLOCK_RE.sub("", text)
     text = _USER_REQ_RE.sub("", text)
     text = _TAG_STRIP_RE.sub("", text)
@@ -268,7 +277,9 @@ def discover_projects(roots: Optional[List[Tuple[Path, int, str]]] = None) -> Li
                 kind = "cta"
             elif (resolved / ".cs").exists() and kind == "project":
                 kind = "cs"
-            found.append(parse_project_checkpoint(resolved, kind=kind))
+            info = parse_project_checkpoint(resolved, kind=kind)
+            info["default_tags"] = COURSE_ALIASES.get(resolved.name, kind)
+            found.append(info)
     return found
 
 

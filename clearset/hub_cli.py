@@ -22,7 +22,10 @@ from clearset.hub import (
 def format_hub_brief(data: Dict[str, Any]) -> str:
     """Render hub_resume or hub_search output as a compact plain-text brief."""
     if "results" in data:
-        lines = [f"Matches for '{data['query']}':"]
+        lines = []
+        if data.get("needs_clarification"):
+            lines.append(f"Clarification needed: {data.get('clarification_reason', 'Ask the user which item to resume.')}")
+        lines.append(f"Matches for '{data['query']}':")
         for r in data["results"]:
             if r["type"] == "project":
                 lines.append(f"- [project] {r['name']} ({r['path']}): next={r['next_todo'] or 'none'}")
@@ -32,9 +35,15 @@ def format_hub_brief(data: Dict[str, Any]) -> str:
                 lines.append(f"- [thread {r['id']}] {r['title']}: {r['intent']} -> {r['outcome']}")
             else:
                 lines.append(f"- [course {r['course']}] {r['title']} ({r['path']})")
+        if data.get("active_projects"):
+            lines.append("Active projects & courses:")
+            for pr in data["active_projects"]:
+                lines.append(f"- {pr['name']} ({pr['path']}): {pr['next_todo'] or 'no next todo'}")
         return "\n".join(lines)
 
     lines = ["ClearSet Global Resume Board:"]
+    if data.get("needs_clarification"):
+        lines.append(f"Clarification needed: {data.get('clarification_reason', 'Ask the user which item to resume.')}")
     if data.get("pins"):
         lines.append("Pinned:")
         for p in data["pins"]:

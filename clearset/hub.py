@@ -112,11 +112,12 @@ def _sync_projects(cur: sqlite3.Cursor, now: str, roots: Optional[List[Tuple[Pat
         cur.execute("SELECT status, tags FROM projects WHERE path = ?", (proj["path"],))
         existing = cur.fetchone()
         status = existing["status"] if existing else "active"
-        tags = existing["tags"] if existing else proj["kind"]
+        default_tags = proj.get("default_tags", proj["kind"])
+        tags = existing["tags"] if (existing and existing["tags"] and existing["tags"] != proj["kind"]) else default_tags
         cur.execute(
             "INSERT INTO projects (path, name, kind, status, tags, milestone, phase, task, next_todo, last_checkpoint_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(path) DO UPDATE SET name=excluded.name, kind=excluded.kind, "
+            "ON CONFLICT(path) DO UPDATE SET name=excluded.name, kind=excluded.kind, tags=excluded.tags, "
             "milestone=excluded.milestone, phase=excluded.phase, task=excluded.task, "
             "next_todo=excluded.next_todo, last_checkpoint_at=excluded.last_checkpoint_at, updated_at=excluded.updated_at",
             (
@@ -282,6 +283,8 @@ def hub_manage_project(
             "UPDATE projects SET status = ?, tags = ?, updated_at = ? WHERE path = ?",
             (new_status, new_tags, now, row["path"]),
         )
+        body = " ".join(p for p in (row["kind"], new_tags, row["milestone"], row["phase"], row["task"], row["next_todo"], row["path"]) if p)
+        _upsert_fts(cur, row["path"], "project", row["name"], body)
         target_path, target_name = row["path"], row["name"]
     else:
         p_obj = Path(resolved)
@@ -427,6 +430,12 @@ def hub_thread(
     return out
 
 
+def _active_project_items(cur: sqlite3.Cursor, include_deprecated: bool, limit: int, detail: str) -> List[Dict[str, Any]]:
+    clause = "" if include_deprecated else "WHERE status NOT IN ('deprecated', 'archived')"
+    cur.execute(f"SELECT * FROM projects {clause} ORDER BY last_checkpoint_at DESC, updated_at DESC LIMIT ?", (limit,))
+    return [_row_to_brief_item("project", r, detail) for r in cur.fetchall()]
+
+
 def hub_resume(
     hint: str = "",
     detail: str = "brief",
@@ -437,25 +446,41 @@ def hub_resume(
 ) -> Dict[str, Any]:
     """Route /cs-resume cleanly across active projects, courses, pins, and past threads."""
     if hint and hint.strip():
-        return hub_search(hint.strip(), scope="all", limit=limit, detail=detail, include_deprecated=include_deprecated, db_path=db_path, sync=sync)
+        res = hub_search(hint.strip(), scope="all", limit=limit, detail=detail, include_deprecated=include_deprecated, db_path=db_path, sync=sync)
+        projs = [r for r in res["results"] if r["type"] == "project"]
+        pins = [r for r in res["results"] if r["type"] == "pin"]
+        if not projs and not pins:
+            conn = _connect(db_path)
+            res["active_projects"] = _active_project_items(conn.cursor(), include_deprecated, max(limit, 6), detail)
+            conn.close()
+            res["needs_clarification"] = True
+            res["clarification_reason"] = f"No active project or pinned note matched '{hint.strip()}'."
+        elif len(projs) > 1:
+            res["needs_clarification"] = True
+            res["clarification_reason"] = f"Multiple projects matched '{hint.strip()}'."
+        else:
+            res["needs_clarification"] = False
+        return res
 
-    if sync:
-        sync_hub(db_path=db_path)
-    else:
-        init_hub_db(db_path)
+    sync_hub(db_path=db_path) if sync else init_hub_db(db_path)
     conn = _connect(db_path)
     cur = conn.cursor()
 
     cur.execute("SELECT * FROM pins WHERE status = 'active' ORDER BY updated_at DESC LIMIT ?", (limit,))
     pins = [_row_to_brief_item("pin", r, detail) for r in cur.fetchall()]
-
-    status_clause = "" if include_deprecated else "WHERE status NOT IN ('deprecated', 'archived')"
-    cur.execute(f"SELECT * FROM projects {status_clause} ORDER BY last_checkpoint_at DESC, updated_at DESC LIMIT ?", (limit,))
-    projects = [_row_to_brief_item("project", r, detail) for r in cur.fetchall()]
+    projects = _active_project_items(cur, include_deprecated, limit, detail)
 
     arch_clause = "" if include_deprecated else "WHERE archived = 0"
     cur.execute(f"SELECT * FROM threads {arch_clause} ORDER BY updated_at DESC LIMIT ?", (limit,))
     threads = [_row_to_brief_item("thread", r, detail) for r in cur.fetchall()]
     conn.close()
 
-    return {"mode": "board", "detail": detail, "pins": pins, "projects": projects, "recent_threads": threads}
+    return {
+        "mode": "board",
+        "detail": detail,
+        "needs_clarification": True,
+        "clarification_reason": "No workspace checkpoint found here and no project or topic hint was given.",
+        "pins": pins,
+        "projects": projects,
+        "recent_threads": threads,
+    }

@@ -56,6 +56,16 @@ class TestClearSetContextHub(unittest.TestCase):
             encoding="utf-8",
         )
 
+        self.wgs_dir = self.courses_root / "gender_and_global_politics"
+        (self.wgs_dir / ".cs").mkdir(parents=True)
+        (self.wgs_dir / "RESUME HERE.md").write_text(
+            "# CLEARSET RESUME HERE\n"
+            "- **MILESTONE**: M002: Readings\n"
+            "- **Next Todo**: Draft response paper\n"
+            "- **Checkpoint Timestamp**: 2026-12-01T18:00:00Z\n",
+            encoding="utf-8",
+        )
+
         self.manifest = self.courses_root / ".manifest.json"
         self.manifest.write_text(
             json.dumps({
@@ -206,7 +216,25 @@ class TestClearSetContextHub(unittest.TestCase):
 
         res_board = handle_tool_call("cs_resume", {"workspace": str(self.root)})
         self.assertEqual(res_board["mode"], "board")
+        self.assertTrue(res_board["needs_clarification"])
         self.assertIn("ClearSet Global Resume Board", res_board["brief_text"])
+
+        # Course alias 'wgs' resolves confidently to gender_and_global_politics
+        wgs_res = handle_tool_call("cs_resume", {"workspace": str(self.root), "hint": "wgs"})
+        self.assertFalse(wgs_res["needs_clarification"])
+        self.assertTrue(any(r.get("name") == "gender_and_global_politics" for r in wgs_res["results"]))
+
+        # Unknown hint asks user for clarification instead of guessing
+        unknown_res = handle_tool_call("cs_resume", {"workspace": str(self.root), "hint": "quantum_toaster"})
+        self.assertTrue(unknown_res["needs_clarification"])
+        self.assertGreaterEqual(len(unknown_res.get("active_projects", [])), 1)
+        self.assertIn("Clarification needed", unknown_res["brief_text"])
+
+        # Updating project tags refreshes FTS index immediately
+        cs.hub_manage_project(str(self.proj_active), tags="homelab traefik customalias", db_path=self.hub_db)
+        alias_res = cs.hub_resume("customalias", db_path=self.hub_db, sync=False)
+        self.assertFalse(alias_res["needs_clarification"])
+        self.assertEqual(alias_res["results"][0]["name"], "homelab")
 
         repo_root = Path(__file__).resolve().parent.parent
         proc = subprocess.run(
