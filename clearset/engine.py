@@ -727,15 +727,47 @@ def parse_generic_file(
 
     elif lang == "markdown":
         in_fm = False
+        in_fence = False
         fm_meta: List[str] = []
+        fm_entries: List[str] = []
+        cur_fm_key: Optional[str] = None
+        cur_fm_items: List[str] = []
+        cur_section: Optional[Dict[str, Any]] = None
+        cur_body: List[str] = []
+        cur_body_len = 0
+        doc_docstring = ""
+
+        def _flush_fm_group() -> None:
+            nonlocal cur_fm_key, cur_fm_items
+            if cur_fm_key is not None:
+                if cur_fm_items:
+                    fm_entries.append(f"{cur_fm_key}: {', '.join(cur_fm_items)}")
+                else:
+                    fm_entries.append(f"{cur_fm_key}:")
+                cur_fm_key = None
+                cur_fm_items = []
+
+        def _flush_section(end_line: int) -> None:
+            nonlocal cur_section, cur_body, cur_body_len
+            if cur_section is not None:
+                cur_section["line_end"] = max(cur_section["line_start"], end_line)
+                body_text = re.sub(r"\s+", " ", " ".join(cur_body)).strip()
+                cur_section["docstring"] = body_text[:600]
+                cur_section = None
+                cur_body = []
+                cur_body_len = 0
+
         for i, line in enumerate(lines, 1):
-            if i == 1 and line.strip() == "---":
+            stripped = line.strip()
+            if i == 1 and stripped == "---":
                 in_fm = True
                 continue
             if in_fm:
-                if line.strip() == "---":
+                if stripped == "---":
                     in_fm = False
-                    if fm_meta:
+                    _flush_fm_group()
+                    if fm_meta or fm_entries:
+                        doc_docstring = "\n".join(fm_entries)[:2000]
                         symbols.append(
                             {
                                 "name": filepath.stem,
@@ -743,30 +775,60 @@ def parse_generic_file(
                                 "line_start": 1,
                                 "line_end": i,
                                 "signature": "; ".join(fm_meta[:8])[:240],
-                                "docstring": "",
+                                "docstring": doc_docstring,
                                 "parent_symbol": "",
                                 "visibility": "public",
                             }
                         )
                     continue
-                if ":" in line and not line.startswith(" "):
-                    fm_meta.append(line.strip())
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if ":" in line and not line.startswith((" ", "\t", "-")):
+                    _flush_fm_group()
+                    fm_meta.append(stripped)
+                    key, _, val = stripped.partition(":")
+                    val = val.strip()
+                    if val:
+                        fm_entries.append(f"{key.strip()}: {val}")
+                    else:
+                        cur_fm_key = key.strip()
+                        cur_fm_items = []
+                elif cur_fm_key is not None:
+                    item = stripped[1:].strip() if stripped.startswith("-") else stripped
+                    if item:
+                        cur_fm_items.append(item)
+                else:
+                    fm_entries.append(stripped)
                 continue
-            m = re.match(r"^(#{1,3})\s+(.+?)\s*$", line)
+
+            if re.match(r"^\s*(?:```|~~~)", line):
+                in_fence = not in_fence
+                if cur_section is not None and cur_body_len < 800 and stripped:
+                    cur_body.append(stripped)
+                    cur_body_len += len(stripped) + 1
+                continue
+
+            m = None if in_fence else re.match(r"^(#{1,3})\s+(.+?)\s*$", line)
             if m:
+                _flush_section(i - 1)
                 heading = m.group(2).strip()
-                symbols.append(
-                    {
-                        "name": heading[:120],
-                        "kind": "section",
-                        "line_start": i,
-                        "line_end": i,
-                        "signature": f"{m.group(1)} {heading}"[:160],
-                        "docstring": "",
-                        "parent_symbol": "",
-                        "visibility": "public",
-                    }
-                )
+                cur_section = {
+                    "name": heading[:120],
+                    "kind": "section",
+                    "line_start": i,
+                    "line_end": i,
+                    "signature": f"{m.group(1)} {heading}"[:160],
+                    "docstring": "",
+                    "parent_symbol": "",
+                    "visibility": "public",
+                }
+                symbols.append(cur_section)
+            elif cur_section is not None and cur_body_len < 800 and stripped:
+                cur_body.append(stripped)
+                cur_body_len += len(stripped) + 1
+
+        _flush_section(len(lines))
+        return symbols, relationships, doc_docstring
 
     return symbols, relationships, ""
 

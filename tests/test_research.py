@@ -158,6 +158,56 @@ class TestClearSetResearch(unittest.TestCase):
         )
         self.assertEqual([s["name"] for s in md_syms], ["advcloak", "AdvCloak", "Loss Function"])
 
+    def test_markdown_frontmatter_lists_and_section_body_fts(self):
+        sample_md = (
+            "---\n"
+            "id: advcloak\n"
+            "role: defender\n"
+            "tested_attackers:\n"
+            "- arcface\n"
+            "- aws_rekognition\n"
+            "headline_metrics:\n"
+            "  psr: 94.2%\n"
+            "---\n"
+            "# AdvCloak\n"
+            "Overview text for AdvCloak.\n"
+            "## How It Works\n"
+            "Uses a feedforward generator trained with subspace perturbation loss.\n"
+            "```bash\n"
+            "# fake heading inside code fence\n"
+            "echo run\n"
+            "```\n"
+            "## Borrowable Ideas\n"
+            "Differentiable JPEG simulation plus interpolation smoothing.\n"
+        )
+        syms, _, file_doc = parse_generic_file(Path("advcloak.md"), sample_md, "markdown")
+        by_name = {s["name"]: s for s in syms}
+        self.assertEqual(
+            [s["name"] for s in syms],
+            ["advcloak", "AdvCloak", "How It Works", "Borrowable Ideas"],
+        )
+        self.assertIn("tested_attackers: arcface, aws_rekognition", by_name["advcloak"]["docstring"])
+        self.assertIn("headline_metrics: psr: 94.2%", by_name["advcloak"]["docstring"])
+        self.assertEqual(file_doc, by_name["advcloak"]["docstring"])
+        self.assertEqual(by_name["How It Works"]["line_start"], 12)
+        self.assertEqual(by_name["How It Works"]["line_end"], 17)
+        self.assertIn("subspace perturbation loss", by_name["How It Works"]["docstring"])
+        self.assertEqual(by_name["Borrowable Ideas"]["line_start"], 18)
+        self.assertEqual(by_name["Borrowable Ideas"]["line_end"], 19)
+        self.assertIn("interpolation smoothing", by_name["Borrowable Ideas"]["docstring"])
+
+        # End-to-end sync + FTS5 lookup
+        cs.init_turns_db(cs.get_turns_db_path(self.workspace))
+        cs.init_codebase_db(cs.get_codebase_db_path(self.workspace))
+        card = self.workspace / "advcloak.md"
+        card.write_text(sample_md, encoding="utf-8")
+        cs.map_codebase(self.workspace, incremental=False)
+
+        fm_res = cs.query_codebase(self.workspace, fts="aws_rekognition")
+        self.assertTrue(any(h["symbol_name"] == "advcloak" for h in fm_res))
+        sec_res = cs.query_codebase(self.workspace, fts="interpolation")
+        self.assertTrue(any(h["symbol_name"] == "Borrowable Ideas" for h in sec_res))
+
     def test_pdf_content_scanned_without_filename_match(self):
         dummy_pdf = self.papers_dir / "opaque_id_1234.pdf"
         dummy_pdf.write_bytes(b"%PDF-1.4\n")

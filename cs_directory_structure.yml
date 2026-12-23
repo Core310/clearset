@@ -1,17 +1,17 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-12-04T17:42:58.793619+00:00Z'
+last_updated: '2026-12-23T06:34:49.503192+00:00Z'
 root: '.'
 
 directories:
   clearset:
     layer: 'general'
     tags: []
-    primary_files: ["clearset/fetch.py", "clearset/sync.py", "clearset/hub_cli.py", "clearset/mcp.py", "clearset/research.py"]
+    primary_files: ["clearset/fetch.py", "clearset/hub_cli.py", "clearset/mcp.py", "clearset/research.py", "clearset/style_analyzer.py"]
   clearset/egg-info:
     layer: 'general'
     tags: []
-    primary_files: ["clearset.egg-info/top_level.txt", "clearset.egg-info/dependency_links.txt", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/PKG-INFO"]
+    primary_files: ["clearset.egg-info/PKG-INFO", "clearset.egg-info/top_level.txt", "clearset.egg-info/SOURCES.txt", "clearset.egg-info/entry_points.txt", "clearset.egg-info/dependency_links.txt"]
   docs:
     layer: 'general'
     tags: []
@@ -27,11 +27,11 @@ directories:
   skills/cs-cleanup:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-cleanup/README.md", "skills/cs-cleanup/SKILL.md"]
+    primary_files: ["skills/cs-cleanup/SKILL.md", "skills/cs-cleanup/README.md"]
   skills/cs-clear:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-clear/README.md", "skills/cs-clear/SKILL.md"]
+    primary_files: ["skills/cs-clear/SKILL.md", "skills/cs-clear/README.md"]
   skills/cs-clear/examples:
     layer: 'general'
     tags: []
@@ -39,7 +39,7 @@ directories:
   skills/cs-executor:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-executor/README.md", "skills/cs-executor/SKILL.md"]
+    primary_files: ["skills/cs-executor/SKILL.md", "skills/cs-executor/README.md"]
   skills/cs-executor/examples:
     layer: 'general'
     tags: []
@@ -47,7 +47,7 @@ directories:
   skills/cs-gate:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-gate/README.md", "skills/cs-gate/SKILL.md"]
+    primary_files: ["skills/cs-gate/SKILL.md", "skills/cs-gate/README.md"]
   skills/cs-hook:
     layer: 'general'
     tags: []
@@ -63,7 +63,7 @@ directories:
   skills/cs-init/scripts:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-init/scripts/cs_fetch.py", "skills/cs-init/scripts/cs_engine.py"]
+    primary_files: ["skills/cs-init/scripts/cs_engine.py", "skills/cs-init/scripts/cs_fetch.py"]
   skills/cs-litert:
     layer: 'general'
     tags: []
@@ -103,7 +103,7 @@ directories:
   skills/cs-resume:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-resume/README.md", "skills/cs-resume/SKILL.md"]
+    primary_files: ["skills/cs-resume/SKILL.md", "skills/cs-resume/README.md"]
   skills/cs-resume/examples:
     layer: 'general'
     tags: []
