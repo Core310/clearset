@@ -18,7 +18,6 @@ flowchart TD
     ClearSet --> CSTurns[(".cs/cs_turns.db (Turn & Swarm Ledger)")]
     ClearSet --> CSResume["RESUME HERE.md (Session Continuity)"]
 
-    CTA --> CanvasAPI["Canvas REST API (OAuth)"]
     CTA --> Stylometric["AI Defense & Alignment Gates"]
 
     GSD --> PlanningDir[(".planning/ (Roadmaps, State, Specs)")]
@@ -26,7 +25,7 @@ flowchart TD
 
 ---
 
-## 2. ClearSet Core Engineering Skills (19 Skills)
+## 2. ClearSet Core Engineering Skills (18 Skills)
 
 ClearSet is the domain-agnostic software engineering substrate. It offloads repository AST indexing, turn tracking, and deterministic gates to local SQLite databases.
 
@@ -150,14 +149,6 @@ ClearSet is the domain-agnostic software engineering substrate. It offloads repo
 - **Gate**: Git commit tree verified with monotonically increasing timestamps.
 - **Example**: `cs-stagger --plan --days 3`
 
-### canvas-submit
-- **Role**: Unified Canvas assignment submission engine and gatekeeper.
-- **Purpose**: Validates deliverable files against code/notebook audit gates and numerical consistency checks before executing the three-step Canvas REST API file upload handshake.
-- **CLI**: `canvas-submit {submit|inspect|list} <file> [--course-id C] [--assignment-id A]`
-- **Inputs**: Deliverable file, Canvas Course ID, Assignment ID.
-- **Gate**: Pre-submission gate passes with composite score $\ge 70/100$, followed by HTTP $200$ confirmation receipt.
-- **Example**: `canvas-submit submit assignments/Project_2.ipynb --course-id 492323 --assignment-id 3738237`
-
 ### cs-research
 - **Role**: Discovery-first academic literature engine and Gemini Deep Research agent.
 - **Purpose**: Queries local workspace PDFs (via `pdftotext`), OpenAlex citation graphs, and arXiv Atom XML preprints, or dispatches Google Gen AI SDK `deep-research-max-preview-04-2026` background interactions, logging synthesized findings into `cs_turns.db`.
@@ -184,9 +175,9 @@ ClearSet is the domain-agnostic software engineering substrate. It offloads repo
 
 ---
 
-## 3. CTA Academic Overlay Skills (18 Aliases)
+## 3. CTA Academic Overlay Skills (17 Aliases)
 
-CTA provides personal academic adaptations, Canvas integrations, and proof-of-work generators mapped directly onto the ClearSet core engine:
+CTA provides personal academic adaptations and proof-of-work generators mapped directly onto the ClearSet core engine:
 
 | CTA Alias | ClearSet Target | Special Academic Directives |
 | :--- | :--- | :--- |
@@ -195,7 +186,6 @@ CTA provides personal academic adaptations, Canvas integrations, and proof-of-wo
 | `cta-gate` | `cs-gate` | Evaluates grading rubrics and autograder scripts |
 | `cta-audit` | `cs-audit` | Enforces stylometric human fingerprint and banned word checks |
 | `cta-notebook` | `cs-notebook` | Enforces 100% numerical alignment between markdown and code |
-| `cta-submit` | `canvas-submit` | Pre-submission verification and Canvas file upload |
 | `cta-cleanup` | `cs-cleanup` | Strips LaTeX auxiliary files, cache clutter, and bloated scripts |
 | `cta-clear` | `cs-clear` | Checkpoints homework state and active assignment prompts |
 | `cta-resume` | `cs-resume` | Rehydrates assignment rubric, current problem, and next todo |
@@ -245,7 +235,7 @@ GSD provides structured, phase-oriented software development workflows. It enfor
 
 ## 5. Domain Sentinels and Specialized Agents (6 Skills & Agents)
 
-- **codebase-to-course**: Translates production repositories and engineering codebases into academic deliverables, capstone reports, and Canvas submissions adhering to student writing DNA.
+- **codebase-to-course**: Translates production repositories and engineering codebases into academic deliverables, capstone reports, and coursework submissions adhering to student writing DNA.
 - **cleanup**: Standard maintenance agent for purging dead code, removing temporary scratch files, and organizing directories.
 - **syntax-auditor**: Specialized online auditor verifying code syntax, parameter usage, and library APIs against official web documentation.
 - **security-auditor**: Autonomous host, container, and infrastructure security scanner auditing Docker, Vaultwarden, and Linux configurations.

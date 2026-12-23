@@ -278,7 +278,7 @@ cs swarm-report --task-id "t-1" --status "PASSED" --exit-code 0
 
 ## ClearSet Skills
 
-The repository includes 19 agent skills:
+The repository includes 18 agent skills:
 
 | Skill | Role | Key Command |
 | :--- | :--- | :--- |
@@ -297,7 +297,6 @@ The repository includes 19 agent skills:
 | **`cs-audit`** | Deterministic code quality grader & AI stylometric gate | `cs audit <file> --verify` |
 | **`cs-notebook`**| Jupyter notebook execution & numerical alignment gate | `cs audit <notebook.ipynb> --verify` |
 | **`cs-stagger`** | Proof-of-work human commit timeline engine | `cs-stagger --plan` |
-| **`canvas-submit`** | Pre-submission numerical gate & Canvas REST API uploader | `canvas-submit submit <file>` |
 | **`cs-research`** | Discovery-first academic literature & Gemini Deep Research engine | `cs-research deep "<query>"` |
 | **`cs-litert`** | Google AI Edge LiteRT conversion, quantization & Edge TPU NPU gate | `cs-gate "python3 scripts/verify_litert_int8.py"` |
 | **`cs-style`** | Global cross-workspace writing style memory & diff learner | `cs style prompt`, `cs style learn` |

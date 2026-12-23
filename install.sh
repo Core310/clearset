@@ -186,9 +186,6 @@ WRAPPER
     if [ -d "${skill_dir}" ]; then
       skill_name=$(basename "${skill_dir}")
       legacy_name="cta-${skill_name#cs-}"
-      if [ "${skill_name}" = "canvas-submit" ]; then
-        legacy_name="cta-submit"
-      fi
       
       # Link to Gemini
       rm -rf "${GEMINI_SKILLS_DIR}/${skill_name}"
