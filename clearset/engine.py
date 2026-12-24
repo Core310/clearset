@@ -78,6 +78,10 @@ IGNORED_EXTENSIONS = {
     ".mov",
     ".avi",
     ".pdf",
+    ".doc",
+    ".docx",
+    ".pptx",
+    ".xlsx",
     ".zip",
     ".tar",
     ".gz",
@@ -1134,7 +1138,7 @@ def generate_yaml_guides(workspace: Path) -> None:
         "# ClearSet Codebase Map & RAG Query Guide",
         "clearset_version: '1.0'",
         f"database: '{CS_DIR_NAME}/{CODEBASE_DB_NAME}'",
-        f"last_updated: '{datetime.datetime.now(datetime.timezone.utc).isoformat()}Z'",
+        f"last_updated: '{datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z')}'",
         f"git_commit: '{current_commit}'",
         "stats:",
         f"  total_indexed_files: {total_files}",
@@ -1174,7 +1178,7 @@ def generate_yaml_guides(workspace: Path) -> None:
     dir_content = [
         "# ClearSet Codebase Directory Structure & Architectural Layout",
         "clearset_version: '1.0'",
-        f"last_updated: '{datetime.datetime.now(datetime.timezone.utc).isoformat()}Z'",
+        f"last_updated: '{datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z')}'",
         "root: '.'",
         "",
         "directories:",
@@ -1295,7 +1299,7 @@ def log_turn_action(
     conn = sqlite3.connect(turns_db)
     cur = conn.cursor()
 
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     files_json = json.dumps(files or [])
 
     cur.execute(
@@ -1338,7 +1342,7 @@ def log_learning_or_concern(
     conn = sqlite3.connect(turns_db)
     cur = conn.cursor()
 
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     files_json = json.dumps(files or [])
 
     cur.execute(
@@ -1379,7 +1383,7 @@ def create_checkpoint(
     init_turns_db(turns_db)
 
     current_commit = get_git_commit(workspace)
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     resume_file = workspace / RESUME_FILE
 
     conn = sqlite3.connect(turns_db)
@@ -1387,7 +1391,7 @@ def create_checkpoint(
     cur = conn.cursor()
 
     cur.execute(
-        "SELECT timestamp, action_type, description, status FROM turn_actions ORDER BY id DESC LIMIT 3"
+        "SELECT timestamp, action_type, description, status FROM turn_actions WHERE action_type != 'POST_EDIT' ORDER BY id DESC LIMIT 3"
     )
     recent_actions = cur.fetchall()
 
@@ -1476,7 +1480,7 @@ def load_resume_state(workspace: Path) -> Dict[str, Any]:
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute(
-            "SELECT timestamp, action_type, description, status, output_summary FROM turn_actions ORDER BY id DESC LIMIT 5"
+            "SELECT timestamp, action_type, description, status, output_summary FROM turn_actions WHERE action_type != 'POST_EDIT' ORDER BY id DESC LIMIT 5"
         )
         recent_actions = [dict(r) for r in cur.fetchall()]
         cur.execute(
@@ -1485,7 +1489,13 @@ def load_resume_state(workspace: Path) -> Dict[str, Any]:
         unresolved_concerns = [dict(r) for r in cur.fetchall()]
         conn.close()
 
+    from clearset.continuity import collect_workspace_continuity, format_continuity_block
     from clearset.style import format_style_prompt, get_style_summary, infer_domain
+
+    continuity = collect_workspace_continuity(workspace, resume_content=content)
+    continuity_block = format_continuity_block(continuity)
+    if continuity_block:
+        content = content.rstrip() + "\n\n" + continuity_block + "\n"
 
     style_domain = infer_domain(workspace)
     style_summary = get_style_summary(domain=style_domain, include_candidates=False)
@@ -1501,6 +1511,7 @@ def load_resume_state(workspace: Path) -> Dict[str, Any]:
         "resume_file": str(resume_file),
         "style_profile": style_summary,
         "style_prompt": style_prompt,
+        "continuity": continuity,
     }
 
 
@@ -1538,7 +1549,7 @@ def get_latest_checkpoint(workspace: Path) -> Dict[str, str]:
         conn = sqlite3.connect(turns_db)
         cur = conn.cursor()
         cur.execute(
-            "SELECT milestone, phase, task, next_todo FROM checkpoints ORDER BY id DESC LIMIT 1"
+            "SELECT milestone, phase, task, next_todo, timestamp FROM checkpoints ORDER BY id DESC LIMIT 1"
         )
         row = cur.fetchone()
         conn.close()
@@ -1551,6 +1562,8 @@ def get_latest_checkpoint(workspace: Path) -> Dict[str, str]:
                 state["task"] = str(row[2])
             if row[3]:
                 state["next_todo"] = str(row[3])
+            if row[4]:
+                state["timestamp"] = str(row[4])
     except Exception:
         pass
     return state
@@ -1678,7 +1691,7 @@ def swarm_dispatch(
     conn = sqlite3.connect(turns_db)
     cur = conn.cursor()
 
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     total_tasks = len(tasks_data)
 
     cur.execute(
@@ -1759,7 +1772,7 @@ def swarm_claim(
 
     task_dict = dict(row)
     task_id = task_dict["task_id"]
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
     worktree_path_str: Optional[str] = None
     worktree_branch: Optional[str] = None
@@ -1864,7 +1877,7 @@ def swarm_report(
     run_id = task_row["run_id"]
     attempt_count = task_row["attempt_count"]
     max_retries = task_row["max_retries"]
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     files_list = files or []
 
     wt_path_str: Optional[str] = None
@@ -2038,7 +2051,7 @@ def swarm_post_message(
 
     conn = sqlite3.connect(turns_db)
     cur = conn.cursor()
-    ts = datetime.datetime.now(datetime.timezone.utc).isoformat() + "Z"
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
     cur.execute(
         """
@@ -2348,9 +2361,11 @@ def main():
 
     from clearset.style_cli import register_style_subparser
     from clearset.hub_cli import register_hub_subparser
+    from clearset.docs_cli import register_docs_subparser
 
     register_style_subparser(subparsers)
     register_hub_subparser(subparsers)
+    register_docs_subparser(subparsers)
 
     args = parser.parse_args()
     workspace = Path(args.workspace).resolve()
@@ -2742,8 +2757,9 @@ def main():
 
         res = run_post_edit_hook(
             file_path=args.file,
-            workspace=workspace,
+            workspace=None,
             auto_sync=not args.no_sync,
+            source_workspace=workspace,
         )
         if args.json:
             print(json.dumps(res, indent=2))
@@ -2780,6 +2796,11 @@ def main():
         from clearset.hub_cli import handle_hub_cli
 
         handle_hub_cli(args, workspace)
+
+    elif args.command == "docs":
+        from clearset.docs_cli import handle_docs_cli
+
+        handle_docs_cli(args, workspace)
 
     else:
         parser.print_help()

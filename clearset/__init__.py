@@ -78,6 +78,30 @@ from clearset.hub import (
     hub_manage_project,
 )
 from clearset.hub_cli import format_hub_brief
+from clearset.docs import (
+    get_docs_db_path,
+    init_docs_db,
+    index_documents,
+    search_documents,
+    read_document,
+    docs_status,
+)
+from clearset.docs_cli import format_docs_search
+from clearset.vectors import (
+    embed_workspace_chunks,
+    quantize_int8,
+    dequantize_int8,
+    reciprocal_rank_fusion,
+    resolve_embedder,
+    vector_search,
+)
+from clearset.continuity import (
+    collect_workspace_continuity,
+    format_continuity_block,
+    parse_utc_epoch,
+    record_post_edit_activity,
+    resolve_owning_workspace,
+)
 
 __version__ = "1.3.0"
 __all__ = [
@@ -148,4 +172,35 @@ __all__ = [
     "swarm_report",
     "swarm_post_message",
     "swarm_status",
+    # Global Hub
+    "get_hub_db_path",
+    "init_hub_db",
+    "sync_hub",
+    "hub_resume",
+    "hub_search",
+    "hub_thread",
+    "hub_keep",
+    "hub_manage_project",
+    "format_hub_brief",
+    # Per-Workspace Docs
+    "get_docs_db_path",
+    "init_docs_db",
+    "index_documents",
+    "search_documents",
+    "read_document",
+    "docs_status",
+    "format_docs_search",
+    # Optional Embeddings & Hybrid Search
+    "embed_workspace_chunks",
+    "quantize_int8",
+    "dequantize_int8",
+    "reciprocal_rank_fusion",
+    "resolve_embedder",
+    "vector_search",
+    # Cross-Workspace Continuity
+    "collect_workspace_continuity",
+    "format_continuity_block",
+    "parse_utc_epoch",
+    "record_post_edit_activity",
+    "resolve_owning_workspace",
 ]

@@ -12,6 +12,11 @@ license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
 
+[project.optional-dependencies]
+embed-lite = ["numpy", "model2vec"]
+embed = ["numpy", "fastembed"]
+embed-api = ["numpy"]
+
 [project.urls]
 Homepage = "https://github.com/Core310/clearset"
 Repository = "https://github.com/Core310/clearset.git"
@@ -28,6 +33,7 @@ cs-audit = "clearset.audit:main"
 cs-stagger = "clearset.stagger:main"
 cs-research = "clearset.research:main"
 cs-style = "clearset.style_cli:main"
+cs-docs = "clearset.docs_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

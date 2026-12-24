@@ -1,13 +1,13 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-12-23T06:34:49.503192+00:00Z'
+last_updated: '2026-12-23T18:28:02.096818Z'
 root: '.'
 
 directories:
   clearset:
     layer: 'general'
     tags: []
-    primary_files: ["clearset/fetch.py", "clearset/hub_cli.py", "clearset/mcp.py", "clearset/research.py", "clearset/style_analyzer.py"]
+    primary_files: ["clearset/hub_cli.py", "clearset/style_analyzer.py", "clearset/gate.py", "clearset/audit.py", "clearset/style_cli.py"]
   clearset/egg-info:
     layer: 'general'
     tags: []
@@ -16,10 +16,6 @@ directories:
     layer: 'general'
     tags: []
     primary_files: ["docs/GEMINI_SKILLS_BOOKLET.md"]
-  skills/canvas-submit:
-    layer: 'general'
-    tags: []
-    primary_files: ["skills/canvas-submit/SKILL.md"]
   skills/cs-audit:
     layer: 'general'
     tags: []
@@ -103,7 +99,7 @@ directories:
   skills/cs-resume:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-resume/SKILL.md", "skills/cs-resume/README.md"]
+    primary_files: ["skills/cs-resume/README.md", "skills/cs-resume/SKILL.md"]
   skills/cs-resume/examples:
     layer: 'general'
     tags: []
@@ -131,4 +127,4 @@ directories:
   tests:
     layer: 'testing'
     tags: ["testing"]
-    primary_files: ["tests/test_clearset.py", "tests/test_research.py", "tests/test_style.py", "tests/test_hub.py"]
+    primary_files: ["tests/test_clearset.py", "tests/test_style.py", "tests/test_hub.py", "tests/test_research.py", "tests/test_docs.py"]

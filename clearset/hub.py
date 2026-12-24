@@ -13,11 +13,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from clearset.hub_sync import (
+    backfill_thread_workspaces_if_needed,
     collect_brain_artifacts,
     discover_projects,
+    ensure_thread_workspaces_table,
     extract_transcript_turns,
     fetch_antigravity_titles,
     load_course_manifest,
+    sync_thread_workspaces_for_transcript,
 )
 
 GLOBAL_HUB_DB = Path.home() / ".cs" / "context_hub.db"
@@ -82,6 +85,7 @@ def init_hub_db(db_path: Optional[Path] = None) -> Path:
     resolved = get_hub_db_path(db_path)
     conn = _connect(resolved)
     conn.executescript(_SCHEMA_SQL)
+    ensure_thread_workspaces_table(conn)
     conn.commit()
     conn.close()
     return resolved
@@ -204,6 +208,7 @@ def _sync_threads(cur: sqlite3.Cursor, brain_dir: Optional[Path], fetch_titles: 
         if artifacts:
             fts_body = f"{fts_body} {artifacts}".strip()
         _upsert_fts(cur, cid, "thread", title, fts_body)
+        sync_thread_workspaces_for_transcript(cur, cid, t_path, st.st_mtime)
         updated += 1
     return updated
 
@@ -223,6 +228,7 @@ def sync_hub(
     projects_count = _sync_projects(cur, now, roots)
     courses_count = _sync_courses(cur, now, manifest_path)
     threads_count = _sync_threads(cur, brain_dir, fetch_titles)
+    backfill_thread_workspaces_if_needed(cur)
     conn.commit()
     conn.close()
     return {"projects": projects_count, "courses": courses_count, "threads": threads_count}

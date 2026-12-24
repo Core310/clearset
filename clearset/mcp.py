@@ -48,6 +48,12 @@ from clearset.hub import (
     hub_thread,
 )
 from clearset.hub_cli import format_hub_brief
+from clearset.docs import (
+    docs_status,
+    index_documents,
+    read_document,
+    search_documents,
+)
 
 SERVER_NAME = "clearset-mcp"
 SERVER_VERSION = "1.4.0"
@@ -364,6 +370,64 @@ TOOLS = [
                 "scan": {"type": "boolean", "default": False}
             }
         }
+    },
+    {
+        "name": "cs_docs_index",
+        "description": "Incrementally index workspace PDFs, Markdown, Office XML, TeX, and notebooks into .cs/cs_docs.db.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "Optional relative paths or subdirs"},
+                "force": {"type": "boolean", "default": False},
+                "pdf_timeout": {"type": "integer", "default": 20},
+                "embed": {"type": "boolean", "default": False},
+                "provider": {"type": "string", "description": "Optional embedding provider"},
+                "workspace": {"type": "string", "default": "."}
+            }
+        }
+    },
+    {
+        "name": "cs_docs_search",
+        "description": "Search indexed workspace documents via FTS5 BM25 (or hybrid RRF when embeddings exist).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search query"},
+                "limit": {"type": "integer", "default": 10},
+                "ext": {"type": "string", "description": "Optional extension filter (e.g. pdf, .md)"},
+                "path_prefix": {"type": "string", "description": "Optional relative path prefix filter"},
+                "mode": {"type": "string", "enum": ["auto", "fts", "hybrid", "vector"], "default": "auto"},
+                "provider": {"type": "string", "description": "Optional embedding provider"},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_docs_read",
+        "description": "Read indexed chunks or page range from a workspace document without loading the whole file.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Relative document path"},
+                "page_start": {"type": "integer"},
+                "page_end": {"type": "integer"},
+                "chunk_id": {"type": "integer"},
+                "max_chars": {"type": "integer", "default": 12000},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["path"]
+        }
+    },
+    {
+        "name": "cs_docs_status",
+        "description": "Report per-workspace document index counts, extensions, and extraction issues.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string", "default": "."}
+            }
+        }
     }
 ]
 
@@ -413,7 +477,7 @@ def _mcp_log_turn(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
         action_type=args.get("type", "EXECUTION"),
         description=args["description"],
         status=args.get("status", "SUCCESS"),
-        files_touched=args.get("files", []),
+        files=args.get("files", []),
         summary=args.get("summary", ""),
     )
     return {"status": "ok", "action_id": aid}
@@ -517,6 +581,32 @@ _TOOL_HANDLERS = {
         tags=a.get("tags"),
         scan=bool(a.get("scan", False)),
     ),
+    "cs_docs_index": lambda ws, a: index_documents(
+        ws,
+        paths=a.get("paths"),
+        force=bool(a.get("force", False)),
+        pdf_timeout=int(a.get("pdf_timeout", 20)),
+        embed=bool(a.get("embed", False)),
+        provider=a.get("provider"),
+    ),
+    "cs_docs_search": lambda ws, a: search_documents(
+        ws,
+        a["query"],
+        limit=int(a.get("limit", 10)),
+        ext=a.get("ext"),
+        path_prefix=a.get("path_prefix"),
+        mode=a.get("mode", "auto"),
+        provider=a.get("provider"),
+    ),
+    "cs_docs_read": lambda ws, a: read_document(
+        ws,
+        a["path"],
+        page_start=a.get("page_start"),
+        page_end=a.get("page_end"),
+        chunk_id=a.get("chunk_id"),
+        max_chars=int(a.get("max_chars", 12000)),
+    ),
+    "cs_docs_status": lambda ws, _a: docs_status(ws),
 }
 
 

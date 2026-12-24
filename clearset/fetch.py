@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
 # ClearSet (cs-fetch): Token-Optimized Code & State Retrieval
 # Machine-Readable & Structured SQLite RAG for AI Agents
 

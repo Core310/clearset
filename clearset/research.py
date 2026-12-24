@@ -195,6 +195,25 @@ def _score_local_candidate(file_path: Path, rel_path: str, tokens: List[str]) ->
 def search_local_papers(workspace: Path, query: str, max_results: int = 10) -> List[Dict[str, Any]]:
     """Search local workspace papers, notes, BibTeX, and PDFs for relevant literature."""
     workspace = workspace.resolve()
+    from clearset.docs import get_docs_db_path, search_documents
+
+    if get_docs_db_path(workspace).exists():
+        res = search_documents(workspace, query, limit=int(max_results), mode="auto")
+        hits = res.get("results", [])
+        if hits:
+            return [
+                {
+                    "file": r["rel_path"],
+                    "suffix": r["ext"],
+                    "score": max(1, int(round(r["score"] * 100))) if r.get("score", 0) > 0 else 1,
+                    "snippet": r["snippet"],
+                    "page_start": r["page_start"],
+                    "page_end": r["page_end"],
+                    "source": "docs_index",
+                }
+                for r in hits[: int(max_results)]
+            ]
+
     tokens = [tok.lower() for tok in re.split(r"[^a-zA-Z0-9_]+", query) if len(tok) >= 2]
     if not tokens:
         return []

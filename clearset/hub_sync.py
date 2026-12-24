@@ -9,10 +9,17 @@ import datetime
 import json
 import os
 import re
+import sqlite3
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from clearset.continuity import (
+    is_clearset_metadata_file,
+    parse_utc_epoch,
+    resolve_owning_workspace,
+    utc_now_iso,
+)
 from clearset.engine import get_latest_checkpoint, parse_continue_here
 
 _USER_REQ_RE = re.compile(r"</?USER_REQUEST>", re.IGNORECASE)
@@ -312,3 +319,146 @@ def load_course_manifest(manifest_path: Optional[Path] = None) -> List[Dict[str,
             "updated_at": str(val.get("updated_at", "")),
         })
     return items
+
+
+EDIT_TOOL_NAMES = {
+    "edit_file", "write_file", "write_to_file",
+    "replace_file_content", "multi_replace_file_content",
+}
+_PATH_ARG_KEYS = ("Path", "path", "TargetFile", "file_path", "filepath")
+
+
+def _unwrap_json_arg(val: Any) -> str:
+    if not isinstance(val, str):
+        return ""
+    s = val.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            unwrapped = json.loads(s)
+            return unwrapped if isinstance(unwrapped, str) else s[1:-1]
+        except json.JSONDecodeError:
+            return s[1:-1]
+    return s
+
+
+def extract_edited_workspaces(transcript_path: Path, fallback_mtime: float = 0.0) -> Tuple[Dict[str, Dict[str, Any]], bool]:
+    """Extract owning workspaces touched by edit/write tool_calls in transcript.jsonl."""
+    workspaces: Dict[str, Dict[str, Any]] = {}
+    user_turns = 0
+    try:
+        lines = transcript_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}, False
+
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if obj.get("source") == "USER_EXPLICIT" and obj.get("type") == "USER_INPUT":
+            user_turns += 1
+            continue
+        calls = obj.get("tool_calls")
+        if not isinstance(calls, list):
+            continue
+        ts = str(obj.get("created_at") or "")
+        ep = parse_utc_epoch(ts) or fallback_mtime
+        ts_out = ts or (_iso_from_mtime(fallback_mtime) if fallback_mtime else utc_now_iso())
+        for call in calls:
+            if not isinstance(call, dict) or call.get("name") not in EDIT_TOOL_NAMES:
+                continue
+            args = call.get("args")
+            if not isinstance(args, dict):
+                continue
+            raw_path = ""
+            for key in _PATH_ARG_KEYS:
+                if key in args and args[key]:
+                    raw_path = _unwrap_json_arg(args[key])
+                    break
+            if not raw_path:
+                continue
+            p = Path(raw_path)
+            if not p.is_absolute():
+                continue
+            ws, is_init = resolve_owning_workspace(p)
+            if not is_init and not (ws / ".git").exists():
+                continue
+            try:
+                rel = p.resolve().relative_to(ws).as_posix()
+            except (OSError, ValueError):
+                continue
+            if is_clearset_metadata_file(rel):
+                continue
+            ws_key = str(ws)
+            entry = workspaces.setdefault(
+                ws_key, {"edit_count": 0, "last_edit_at": ts_out, "last_edit_epoch": ep, "sample_files": []}
+            )
+            entry["edit_count"] += 1
+            if ep >= entry["last_edit_epoch"]:
+                entry["last_edit_epoch"] = ep
+                entry["last_edit_at"] = ts_out
+            if rel not in entry["sample_files"] and len(entry["sample_files"]) < 5:
+                entry["sample_files"].append(rel)
+
+    return workspaces, (user_turns == 0)
+
+
+def ensure_thread_workspaces_table(conn: sqlite3.Connection) -> None:
+    """Ensure indexed thread_workspaces provenance table exists in context_hub.db."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS thread_workspaces (
+            conversation_id TEXT NOT NULL,
+            workspace_path TEXT NOT NULL,
+            edit_count INTEGER NOT NULL DEFAULT 0,
+            last_edit_at TEXT DEFAULT '',
+            last_edit_epoch REAL DEFAULT 0.0,
+            sample_files TEXT DEFAULT '[]',
+            is_subagent INTEGER DEFAULT 0,
+            PRIMARY KEY (conversation_id, workspace_path)
+        );
+        CREATE INDEX IF NOT EXISTS idx_tw_workspace_epoch
+            ON thread_workspaces(workspace_path, last_edit_epoch DESC);
+        """
+    )
+
+
+def sync_thread_workspaces_for_transcript(
+    cur: sqlite3.Cursor, cid: str, transcript_path: Path, fallback_mtime: float
+) -> int:
+    """Replace thread_workspaces rows for a single conversation transcript."""
+    ws_map, is_subagent = extract_edited_workspaces(transcript_path, fallback_mtime=fallback_mtime)
+    cur.execute("DELETE FROM thread_workspaces WHERE conversation_id = ?", (cid,))
+    if not ws_map:
+        return 0
+    cur.executemany(
+        "INSERT INTO thread_workspaces (conversation_id, workspace_path, edit_count, last_edit_at, last_edit_epoch, sample_files, is_subagent) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (cid, ws_path, info["edit_count"], info["last_edit_at"], info["last_edit_epoch"], json.dumps(info["sample_files"]), int(is_subagent))
+            for ws_path, info in ws_map.items()
+        ],
+    )
+    return len(ws_map)
+
+
+def backfill_thread_workspaces_if_needed(cur: sqlite3.Cursor) -> int:
+    """One-time backfill of thread_workspaces for previously synced threads."""
+    row = cur.execute("SELECT mtime FROM sync_state WHERE source = 'thread_workspaces_v2'").fetchone()
+    if row is not None:
+        return 0
+    cur.execute("DELETE FROM thread_workspaces")
+    rows = cur.execute("SELECT conversation_id, transcript_path, mtime FROM threads WHERE transcript_path != ''").fetchall()
+    total = 0
+    for r in rows:
+        tp = Path(r["transcript_path"])
+        if tp.exists():
+            total += sync_thread_workspaces_for_transcript(cur, str(r["conversation_id"]), tp, float(r["mtime"] or 0.0))
+    cur.execute(
+        "INSERT OR REPLACE INTO sync_state (source, mtime, updated_at) VALUES ('thread_workspaces_v2', ?, ?)",
+        (float(total), utc_now_iso()),
+    )
+    return total

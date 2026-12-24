@@ -13,8 +13,9 @@ import argparse
 import py_compile
 import subprocess
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
+from clearset.continuity import record_post_edit_activity, resolve_owning_workspace
 from clearset.engine import find_workspace, get_cs_dir
 from clearset.sync import sync_codebase_state
 
@@ -103,22 +104,27 @@ def run_post_edit_hook(
     file_path: str,
     workspace: Optional[Path] = None,
     auto_sync: bool = True,
+    source_workspace: Optional[Path] = None,
+    tool_name: str = "edit",
 ) -> Dict[str, Any]:
-    """Runs post-edit hook: validates file syntax and syncs codebase AST index."""
+    """Runs post-edit hook: validates file syntax, records edit activity, and optionally syncs AST."""
     target = Path(file_path).resolve()
-    
-    if workspace is None:
-        workspace = find_workspace(target.parent if target.exists() else Path.cwd())
+    target_ws, _ = resolve_owning_workspace(target, fallback_workspace=workspace)
 
     # 1. Syntax & lint checks
     errors = validate_file_syntax(target)
     syntax_passed = len(errors) == 0
 
-    # 2. Automated codebase sync if valid syntax
+    # 2. Record coalesced edit provenance regardless of auto_sync (live hooks pass --no-sync)
+    activity = record_post_edit_activity(
+        target, source_workspace=source_workspace or workspace, tool_name=tool_name
+    )
+
+    # 3. Automated codebase sync if valid syntax
     sync_result: Optional[Dict[str, Any]] = None
-    if auto_sync and syntax_passed and ((workspace / ".cs").exists() or (workspace / ".cta").exists() or (workspace / ".git").exists()):
+    if auto_sync and syntax_passed and ((target_ws / ".cs").exists() or (target_ws / ".cta").exists() or (target_ws / ".git").exists()):
         try:
-            sync_result = sync_codebase_state(workspace)
+            sync_result = sync_codebase_state(target_ws)
         except Exception as e:
             sync_result = {"status": "error", "error": str(e)}
 
@@ -127,12 +133,50 @@ def run_post_edit_hook(
     return {
         "status": status,
         "file": str(target),
-        "workspace": str(workspace),
+        "workspace": str(target_ws),
         "passed": syntax_passed,
         "errors": errors,
         "synced": sync_result is not None and sync_result.get("status") == "synced",
         "sync_result": sync_result,
+        "activity": activity,
     }
+
+
+def _parse_hook_stdin() -> Tuple[Optional[str], Optional[Path], str, bool]:
+    """Read Antigravity PostToolUse JSON payload from stdin when piped."""
+    if sys.stdin.isatty():
+        return None, None, "edit", False
+    try:
+        stdin_data = sys.stdin.read().strip()
+    except OSError:
+        return None, None, "edit", False
+    if not stdin_data:
+        return None, None, "edit", False
+    try:
+        payload = json.loads(stdin_data)
+    except json.JSONDecodeError:
+        return stdin_data, None, "edit", False
+    if not isinstance(payload, dict):
+        return None, None, "edit", False
+    tool_call = payload.get("toolCall", {}) or {}
+    tool_name = str(tool_call.get("name") or payload.get("toolName") or payload.get("tool_name") or "edit")
+    tool_args = tool_call.get("args", {}) or payload.get("args", {}) or {}
+    target_file = next(
+        (tool_args.get(k) for k in ("Path", "path", "TargetFile", "file_path", "filepath", "file") if tool_args.get(k)),
+        None,
+    )
+    ws_paths = payload.get("workspacePaths", []) or []
+    source_ws = Path(ws_paths[0]).resolve() if ws_paths else None
+    return target_file, source_ws, tool_name, True
+
+
+def _print_syntax_errors(res: Dict[str, Any]) -> None:
+    print(f"[POST-EDIT HOOK ERROR]: {res['file']} has syntax errors:", file=sys.stderr)
+    for err in res["errors"]:
+        line, col, msg = err.get("line", 1), err.get("column", 1), err.get("message", "Error")
+        print(f"  Line {line}, Col {col}: {msg}", file=sys.stderr)
+        if err.get("text"):
+            print(f"    {err['text']}", file=sys.stderr)
 
 
 def main():
@@ -143,84 +187,39 @@ def main():
     parser.add_argument("--workspace", "-w", help="Workspace root path")
     parser.add_argument("--no-sync", action="store_true", help="Skip automatic AST sync")
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
-
     args = parser.parse_args()
 
     target_file = args.file
     ws = Path(args.workspace).resolve() if args.workspace else None
-    from_hook = False
-
+    source_ws: Optional[Path] = None
+    tool_name, from_hook = "edit", False
     if not target_file or target_file == "-":
-        if not sys.stdin.isatty():
-            try:
-                stdin_data = sys.stdin.read().strip()
-                if stdin_data:
-                    try:
-                        payload = json.loads(stdin_data)
-                        if isinstance(payload, dict):
-                            from_hook = True
-                            tool_call = payload.get("toolCall", {})
-                            tool_args = tool_call.get("args", {}) or payload.get("args", {}) or {}
-                            target_file = (
-                                tool_args.get("Path")
-                                or tool_args.get("path")
-                                or tool_args.get("TargetFile")
-                                or tool_args.get("file_path")
-                                or tool_args.get("filepath")
-                                or tool_args.get("file")
-                            )
-                            ws_paths = payload.get("workspacePaths", [])
-                            if not ws and ws_paths:
-                                ws = Path(ws_paths[0]).resolve()
-                    except json.JSONDecodeError:
-                        target_file = stdin_data
-            except Exception:
-                pass
+        target_file, source_ws, tool_name, from_hook = _parse_hook_stdin()
 
     if not target_file:
         if from_hook or not sys.stdin.isatty():
             print(json.dumps({}))
             sys.exit(0)
-        else:
-            parser.print_help()
-            sys.exit(1)
+        parser.print_help()
+        sys.exit(1)
 
     res = run_post_edit_hook(
-        file_path=target_file,
-        workspace=ws,
-        auto_sync=not args.no_sync,
+        file_path=target_file, workspace=ws, auto_sync=not args.no_sync,
+        source_workspace=source_ws, tool_name=tool_name,
     )
-
     if from_hook:
-        # Antigravity PostToolUse lifecycle hook contract requires {} on stdout
         if not res["passed"]:
-            print(f"[POST-EDIT HOOK ERROR]: {res['file']} has syntax errors:", file=sys.stderr)
-            for err in res["errors"]:
-                line = err.get("line", 1)
-                col = err.get("column", 1)
-                msg = err.get("message", "Error")
-                print(f"  Line {line}, Col {col}: {msg}", file=sys.stderr)
-                if "text" in err and err["text"]:
-                    print(f"    {err['text']}", file=sys.stderr)
+            _print_syntax_errors(res)
         print(json.dumps({}))
         sys.exit(0 if res["passed"] else 1)
 
     if args.json:
         print(json.dumps(res, indent=2))
+    elif res["passed"]:
+        sync_info = f" (AST synced: {res['sync_result'].get('stats', {})})" if res["synced"] else ""
+        print(f"[POST-EDIT HOOK]: {res['file']} syntax valid{sync_info}")
     else:
-        if res["passed"]:
-            sync_info = f" (AST synced: {res['sync_result'].get('stats', {})})" if res["synced"] else ""
-            print(f"[POST-EDIT HOOK]: {res['file']} syntax valid{sync_info}")
-        else:
-            print(f"[POST-EDIT HOOK ERROR]: {res['file']} has syntax errors:", file=sys.stderr)
-            for err in res["errors"]:
-                line = err.get("line", 1)
-                col = err.get("column", 1)
-                msg = err.get("message", "Error")
-                print(f"  Line {line}, Col {col}: {msg}", file=sys.stderr)
-                if "text" in err and err["text"]:
-                    print(f"    {err['text']}", file=sys.stderr)
-
+        _print_syntax_errors(res)
     sys.exit(0 if res["passed"] else 1)
 
 
