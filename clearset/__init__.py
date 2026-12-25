@@ -60,6 +60,15 @@ from clearset.research_store import (
     record_research_run,
     search_hn,
 )
+from clearset.research_board import (
+    start_research_board,
+    post_board_message,
+    read_research_board,
+    list_research_boards,
+    render_research_board,
+    finalize_research_board,
+    resolve_project_workspace,
+)
 from clearset.research import (
     parse_arxiv_atom_xml,
     search_arxiv,
@@ -149,6 +158,13 @@ __all__ = [
     "search_openalex",
     "search_local_papers",
     "record_research_run",
+    "start_research_board",
+    "post_board_message",
+    "read_research_board",
+    "list_research_boards",
+    "render_research_board",
+    "finalize_research_board",
+    "resolve_project_workspace",
     "run_gemini_deep_research",
     "run_local_deep_research",
     "format_research_markdown",

@@ -227,7 +227,7 @@ Example `mcpServers` configuration:
 }
 ```
 
-Exposed MCP tools (`30` tools):
+Exposed MCP tools (`35` tools):
 - `cs_fetch_symbol` — Retrieve exact function or class signatures
 - `cs_fetch_outline` — Retrieve high-level file outline
 - `cs_fetch_slice` — Read an exact line range from a target file
@@ -245,6 +245,7 @@ Exposed MCP tools (`30` tools):
 - `cs_research_local` — Scan local workspace `.cs/cs_docs.db`, PDFs (`pdftotext`), Markdown notes, and BibTeX files
 - `cs_research_context` — Collect pre-research workspace snapshot across docs, codebase AST, and prior research runs
 - `cs_research_record` — Persist ephemeral Deep Research summaries, constraints, and sources into `.cs/cs_turns.db`
+- `cs_research_board_start`, `cs_research_board_post`, `cs_research_board_read`, `cs_research_board_list`, `cs_research_board_finalize` — Cross-session SQLite research debate board tools with `--project` routing and cross-tmux discovery
 - `cs_deep_research` — Run local+OpenAlex+arXiv synthesis or zero-dep Gemini Interactions REST Deep Research (`deep-research-preview-04-2026` / `deep-research-max-preview-04-2026`)
 - `cs_style_learn` — Record an explicit writing style preference into global ClearSet style memory (`~/.cs/style_memory.db`)
 - `cs_style_prompt` — Retrieve domain-scoped learned rules, stylometric targets, and accepted excerpts
@@ -302,7 +303,7 @@ The repository includes 18 agent skills:
 | **`cs-audit`** | Deterministic code quality grader & AI stylometric gate | `cs audit <file> --verify` |
 | **`cs-notebook`**| Jupyter notebook execution & numerical alignment gate | `cs audit <notebook.ipynb> --verify` |
 | **`cs-stagger`** | Proof-of-work human commit timeline engine | `cs-stagger --plan` |
-| **`cs-research`** | Multi-wave Deep Research workflow (`run_workflow`), HN/arXiv/OpenAlex & zero-dep Gemini Interactions REST | `cs-research context`, `cs-research history`, `cs-research gemini-api` |
+| **`cs-research`** | Multi-wave Deep Research, cross-session SQLite debate board (`cs-research board`), HN/arXiv/OpenAlex & Gemini Interactions REST | `cs-research board list --all`, `cs-research context`, `cs-research history` |
 | **`cs-litert`** | Google AI Edge LiteRT conversion, quantization & Edge TPU NPU gate | `cs-gate "python3 scripts/verify_litert_int8.py"` |
 | **`cs-style`** | Global cross-workspace writing style memory & diff learner | `cs style prompt`, `cs style learn` |
 
@@ -310,7 +311,7 @@ The repository includes 18 agent skills:
 
 ## Testing
 
-Run the full unit test suite ($50$ tests across core engine, worktrees, rollback gates, docs/vectors, continuity, deep research, and style memory) with Python standard library `unittest`:
+Run the full unit test suite ($55$ tests across core engine, worktrees, rollback gates, docs/vectors, continuity, deep research, cross-session debate boards, and style memory) with Python standard library `unittest`:
 
 ```bash
 python3 -m unittest discover -s tests -v

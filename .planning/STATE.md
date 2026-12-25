@@ -1,10 +1,10 @@
 # ClearSet Execution State
 
-- MILESTONE: M007 (ClearSet Deep Research Workflow & Zero-Dep Gemini Interactions Engine)
+- MILESTONE: M008 (ClearSet Cross-Session Research Debate Board & Subagent Visibility)
 - Phase: Complete
-- Task: Implemented zero-dep Gemini Interactions REST client (`steps[]` + `agent_config` + cancel-on-timeout), `research_runs` SQLite store with compact 1-line `RESUME HERE.md` sync, HN Algolia source, `swarm-packet` research inheritance, native multi-wave Antigravity `run_workflow` script (`skills/cs-research/deep_research_workflow.py`), and cross-skill wiring across `cs-research`, `cs-planner`, `cs-swarm`, and `cs-query`
-- Last Updated: 2026-12-25T02:02:00-06:00
+- Task: Implemented portable WAL SQLite debate board with BEGIN IMMEDIATE multi-process safety (`research_board.py`, `research_board_cli.py`), cross-tmux `--all` discovery and `--project` cross-talk routing, `continuity.py` + `gather_research_context` open-board visibility, 5 MCP board tools (`35` total), and effort-scaled 4-round stateful debate inside `deep_research_workflow.py`
+- Last Updated: 2026-12-25T17:39:00-06:00
 
 ## Verification Log
-- M005 + M006: Committed and pushed in `29724c2` (45/45 tests passing).
-- M007: Verified 50/50 unit tests via `cs-gate`, `cs-audit` PASS (`gemini_research.py` 100/100, `research_store.py` 95/100, `research.py` 95/100, `test_research.py` 100/100), `ruff check --select F401` clean, `cs-mcp` `tools/list` returning 30 tools, and `./install.sh` symlinks verified.
+- M007: Committed and pushed (`8c363fc`, `568dbab`, `a8664de`; 51/51 tests passing).
+- M008: Verified 55/55 unit tests via `cs-gate`, `cs-audit` PASS (`research_board.py`, `research_board_cli.py`, `research.py`, `continuity.py`), `ruff F401` clean, live CLI board round-trip, live 4-round debate workflow E2E test (verifying Round 1 stateful scouts -> Round 2 Skeptic `CHALLENGE` -> Round 3 challenged-only `CONCESSION` + partial SQLite crash durability on `BudgetExceeded`), `./install.sh`, and `cs-sync`.

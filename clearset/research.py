@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .gemini_research import DEFAULT_GEMINI_AGENT, run_gemini_deep_research
+from .research_board_cli import handle_board_cli, register_board_subparser
 from .research_store import (
     gather_research_context,
     get_research_run,
@@ -384,6 +385,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument("--limit", type=int, default=10)
     p_show = sub.add_parser("show", parents=[sub_ws_parent])
     p_show.add_argument("run_id", type=int)
+    register_board_subparser(sub, sub_ws_parent)
     return parser
 
 
@@ -448,6 +450,7 @@ _CLI_HANDLERS = {
     "record": _handle_record_cmd,
     "history": lambda ws, a: list_research_runs(ws, limit=a.limit),
     "show": _run_cli_show,
+    "board": handle_board_cli,
 }
 
 

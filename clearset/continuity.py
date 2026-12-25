@@ -350,11 +350,15 @@ def collect_workspace_continuity(
     dirty_git = get_dirty_git_status(ws)
     edits = get_uncheckpointed_edits(ws, since_epoch=ckpt_ep)
     threads = get_newer_hub_threads(ws, since_epoch=ckpt_ep, hub_db_path=hub_db_path)
+    from .research_board import list_research_boards
+
+    open_boards = list_research_boards(ws, include_all=False, status="open", limit=3, hub_db_path=hub_db_path)
     return {
         "checkpoint_epoch": ckpt_ep,
         "dirty_git": dirty_git,
         "uncheckpointed_edits": edits,
         "newer_threads": threads,
+        "open_boards": open_boards,
     }
 
 
@@ -363,7 +367,8 @@ def format_continuity_block(data: Dict[str, Any]) -> str:
     dirty = data.get("dirty_git", {})
     edits = data.get("uncheckpointed_edits", [])
     threads = data.get("newer_threads", [])
-    if not dirty.get("dirty_count") and not edits and not threads:
+    open_boards = data.get("open_boards", [])
+    if not dirty.get("dirty_count") and not edits and not threads and not open_boards:
         return ""
 
     lines = ["## Continuity Since Last Checkpoint (Historical Provenance)"]
@@ -384,4 +389,11 @@ def format_continuity_block(data: Dict[str, Any]) -> str:
             tag = " [subagent]" if th["is_subagent"] else ""
             files_str = f" [{', '.join(th['sample_files'][:3])}]" if th["sample_files"] else ""
             lines.append(f"  - [{th['conversation_id']}]{tag} {th['title']} ({th['edit_count']} edits){files_str}")
+    if open_boards:
+        lines.append("- Active research debate boards (inspect via `cs-research board read <id>`):")
+        for b in open_boards:
+            lines.append(
+                f"  - [board #{b['board_id']}] {b['query'][:90]} "
+                f"({b['post_count']} posts, {b['open_challenges']} open challenges)"
+            )
     return "\n".join(lines)

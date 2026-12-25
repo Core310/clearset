@@ -1,16 +1,16 @@
 # ClearSet Codebase Map & RAG Query Guide
 clearset_version: '1.0'
 database: '.cs/cs_codebase.db'
-last_updated: '2026-12-25T18:32:46.881103Z'
-git_commit: '568dbabb0cc7ca24e790d311ecd17dd26c8db10e'
+last_updated: '2026-12-25T23:38:53.629387Z'
+git_commit: 'a8664dec31630eed3d19b980dfd69d05aecfaa58'
 stats:
-  total_indexed_files: 90
-  total_symbols: 626
+  total_indexed_files: 93
+  total_symbols: 662
 
 domain_tags:
   testing:
     category: 'layer'
-    matching_entities: 8
+    matching_entities: 9
     sample_targets: ["skills/cs-planner/examples/spec_driven_planning_example.md", "tests/test_clearset.py", "tests/test_style.py", "tests/test_hub.py", "tests/test_research.py"]
 
 query_templates:

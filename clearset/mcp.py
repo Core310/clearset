@@ -38,6 +38,14 @@ from clearset.research import (
     run_local_deep_research,
     run_gemini_deep_research,
 )
+from clearset.research_board import (
+    finalize_research_board,
+    list_research_boards,
+    post_board_message,
+    read_research_board,
+    resolve_project_workspace,
+    start_research_board,
+)
 from clearset.style import (
     format_style_prompt,
     infer_domain,
@@ -288,6 +296,90 @@ TOOLS = [
                 "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
             },
             "required": ["query", "summary"]
+        }
+    },
+    {
+        "name": "cs_research_board_start",
+        "description": "Open a ClearSet SQLite research debate board for agent-to-agent and cross-session discussion.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Research topic or question"},
+                "mode": {"type": "string", "default": "engineering"},
+                "participants": {"type": "array", "items": {"type": "string"}, "default": []},
+                "project": {"type": "string", "description": "Optional ClearSet hub project name or path", "default": ""},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_research_board_post",
+        "description": "Post a threaded STATUS, CLAIM, EVIDENCE, CHALLENGE, REBUTTAL, CONCESSION, NOTE, or VERDICT message onto a ClearSet research board.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "board_id": {"type": "integer"},
+                "from_agent": {"type": "string"},
+                "to_agent": {"type": "string", "default": "ALL"},
+                "kind": {"type": "string", "default": "NOTE"},
+                "round_num": {"type": "integer", "default": 1},
+                "reply_to": {"type": "integer"},
+                "content": {"type": "string"},
+                "sources": {"type": "array", "items": {"type": "string"}, "default": []},
+                "project": {"type": "string", "default": ""},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["board_id", "from_agent", "kind", "content"]
+        }
+    },
+    {
+        "name": "cs_research_board_read",
+        "description": "Read threaded posts, per-agent latest activity, and unanswered challenges from a ClearSet research board.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "board_id": {"type": "integer"},
+                "since_id": {"type": "integer", "default": 0},
+                "for_agent": {"type": "string", "default": ""},
+                "round_num": {"type": "integer"},
+                "limit": {"type": "integer", "default": 0},
+                "project": {"type": "string", "default": ""},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["board_id"]
+        }
+    },
+    {
+        "name": "cs_research_board_list",
+        "description": "List ClearSet research debate boards in the current workspace or across all active tmux/hub workspaces (include_all=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_all": {"type": "boolean", "default": False},
+                "status": {"type": "string"},
+                "limit": {"type": "integer", "default": 15},
+                "project": {"type": "string", "default": ""},
+                "workspace": {"type": "string", "default": "."}
+            }
+        }
+    },
+    {
+        "name": "cs_research_board_finalize",
+        "description": "Finalize a ClearSet research board, append VERDICT, preserve unanswered challenges as constraints, and record into research_runs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "board_id": {"type": "integer"},
+                "summary": {"type": "string"},
+                "findings": {"type": "array", "items": {"type": "string"}, "default": []},
+                "constraints": {"type": "array", "items": {"type": "string"}, "default": []},
+                "sources": {"type": "array", "items": {"type": "string"}, "default": []},
+                "files": {"type": "array", "items": {"type": "string"}, "default": []},
+                "project": {"type": "string", "default": ""},
+                "workspace": {"type": "string", "default": "."}
+            },
+            "required": ["board_id", "summary"]
         }
     },
     {
@@ -609,6 +701,52 @@ _TOOL_HANDLERS = {
         query=a["query"],
         summary=a["summary"],
         backend=a.get("backend", "workflow"),
+        details={
+            "findings": a.get("findings", []),
+            "constraints": a.get("constraints", []),
+            "sources": a.get("sources", []),
+            "files": a.get("files", []),
+        },
+    ),
+    "cs_research_board_start": lambda ws, a: start_research_board(
+        resolve_project_workspace(a.get("project"), ws),
+        query=a["query"],
+        mode=a.get("mode", "engineering"),
+        participants=a.get("participants", []),
+    ),
+    "cs_research_board_post": lambda ws, a: post_board_message(
+        resolve_project_workspace(a.get("project"), ws),
+        board_id=int(a["board_id"]),
+        from_agent=a["from_agent"],
+        kind=a["kind"],
+        content=a["content"],
+        meta={
+            "to_agent": a.get("to_agent", "ALL"),
+            "round_num": int(a.get("round_num", 1)),
+            "reply_to": a.get("reply_to"),
+            "sources": a.get("sources", []),
+        },
+    ),
+    "cs_research_board_read": lambda ws, a: read_research_board(
+        resolve_project_workspace(a.get("project"), ws),
+        board_id=int(a["board_id"]),
+        filters={
+            "since_id": int(a.get("since_id", 0)),
+            "for_agent": a.get("for_agent", ""),
+            "round_num": a.get("round_num"),
+            "limit": int(a.get("limit", 0)),
+        },
+    ),
+    "cs_research_board_list": lambda ws, a: list_research_boards(
+        resolve_project_workspace(a.get("project"), ws),
+        include_all=bool(a.get("include_all", False)),
+        status=a.get("status"),
+        limit=int(a.get("limit", 15)),
+    ),
+    "cs_research_board_finalize": lambda ws, a: finalize_research_board(
+        resolve_project_workspace(a.get("project"), ws),
+        board_id=int(a["board_id"]),
+        summary=a["summary"],
         details={
             "findings": a.get("findings", []),
             "constraints": a.get("constraints", []),

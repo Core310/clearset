@@ -232,6 +232,9 @@ def gather_research_context(workspace: Path, query: str, limit: int = 5) -> Dict
             )
 
     prior_runs = get_swarm_research_context(workspace, limit=int(limit))
+    from .research_board import list_research_boards
+
+    active_boards = list_research_boards(workspace, include_all=True, status="open", limit=4)
     return {
         "workspace": str(workspace),
         "query": query,
@@ -240,6 +243,7 @@ def gather_research_context(workspace: Path, query: str, limit: int = 5) -> Dict
         "local_docs": docs_hits,
         "codebase_symbols": code_symbols,
         "prior_research_runs": prior_runs,
+        "active_boards": active_boards,
     }
 
 
