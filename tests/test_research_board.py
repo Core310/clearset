@@ -8,6 +8,8 @@ concurrent WAL writes, and deep_research_workflow.py board debate hooks.
 import ast
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -102,6 +104,15 @@ class TestClearSetResearchBoard(unittest.TestCase):
         pkt_text = format_swarm_packet_text(pkt)
         self.assertIn("Avoid sqlite-vec AVX2 SIGILL", pkt_text)
         self.assertIn("Unresolved challenge", pkt_text)
+
+        bin_fetch = Path(__file__).resolve().parents[1] / "bin" / "cs_fetch.py"
+        proc = subprocess.run(
+            [sys.executable, str(bin_fetch), "--workspace", str(self.ws_a), "swarm-packet", "t-b1"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Verified Research Context", proc.stdout)
+        self.assertIn("Avoid sqlite-vec AVX2 SIGILL", proc.stdout)
 
     def test_cross_session_discovery_project_routing_and_global_fallback(self):
         env = {"CLEARSET_HUB_DB": str(self.hub_db), GLOBAL_BOARDS_DB_ENV: str(self.global_db)}
