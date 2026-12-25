@@ -1,6 +1,6 @@
 # ClearSet Codebase Directory Structure & Architectural Layout
 clearset_version: '1.0'
-last_updated: '2026-12-23T18:28:02.096818Z'
+last_updated: '2026-12-25T08:00:36.641586Z'
 root: '.'
 
 directories:
@@ -79,7 +79,7 @@ directories:
   skills/cs-planner:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-planner/SKILL.md", "skills/cs-planner/README.md"]
+    primary_files: ["skills/cs-planner/README.md", "skills/cs-planner/SKILL.md"]
   skills/cs-planner/examples:
     layer: 'testing'
     tags: ["testing"]
@@ -87,7 +87,7 @@ directories:
   skills/cs-query:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-query/SKILL.md", "skills/cs-query/README.md"]
+    primary_files: ["skills/cs-query/README.md", "skills/cs-query/SKILL.md"]
   skills/cs-query/examples:
     layer: 'general'
     tags: []
@@ -95,7 +95,7 @@ directories:
   skills/cs-research:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-research/SKILL.md"]
+    primary_files: ["skills/cs-research/deep_research_workflow.py", "skills/cs-research/SKILL.md"]
   skills/cs-resume:
     layer: 'general'
     tags: []
@@ -115,7 +115,7 @@ directories:
   skills/cs-swarm:
     layer: 'general'
     tags: []
-    primary_files: ["skills/cs-swarm/SKILL.md", "skills/cs-swarm/README.md"]
+    primary_files: ["skills/cs-swarm/README.md", "skills/cs-swarm/SKILL.md"]
   skills/cs-swarm/examples:
     layer: 'general'
     tags: []

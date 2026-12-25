@@ -2,6 +2,10 @@
 Unit tests for ClearSet Deep Research & Academic Literature Discovery (clearset.research & MCP).
 """
 
+import ast
+import io
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +13,7 @@ from unittest import mock
 
 import clearset as cs
 from clearset.engine import detect_language, infer_tags, parse_generic_file
+from clearset.fetch import format_swarm_packet_text
 from clearset.mcp import handle_tool_call, TOOLS
 from clearset.research import _score_local_candidate
 
@@ -26,6 +31,32 @@ SAMPLE_ARXIV_ATOM_XML = """<?xml version="1.0" encoding="UTF-8"?>
   </entry>
 </feed>
 """
+
+
+SAMPLE_GEMINI_COMPLETED = {
+    "id": "v1_test123",
+    "status": "completed",
+    "steps": [
+        {"type": "thought", "content": "Checking primary docs"},
+        {
+            "type": "model_output",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Verified int8 QAT outperforms PTQ on depthwise CNNs.",
+                    "annotations": [
+                        {
+                            "type": "url_citation",
+                            "title": "AI Edge Docs",
+                            "url": "https://ai.google.dev/edge",
+                        }
+                    ],
+                }
+            ],
+        },
+    ],
+    "usage": {"total_tokens": 4200},
+}
 
 
 class TestClearSetResearch(unittest.TestCase):
@@ -220,6 +251,192 @@ class TestClearSetResearch(unittest.TestCase):
             )
         self.assertIsNotNone(hit)
         self.assertGreaterEqual(hit["score"], 2)
+
+    def test_gemini_interactions_rest_steps_polling_and_persistence(self):
+        calls = []
+
+        def fake_req(method, url, api_key, payload=None, timeout=30):
+            calls.append((method, url, payload))
+            if method == "POST" and url.endswith("/v1beta/interactions"):
+                return {"id": "interactions/v1_test123", "status": "in_progress"}
+            if method == "GET" and len(calls) == 2:
+                return {"id": "v1_test123", "status": "in_progress"}
+            return SAMPLE_GEMINI_COMPLETED
+
+        with mock.patch("clearset.gemini_research._interactions_request", side_effect=fake_req):
+            with mock.patch("clearset.gemini_research.time.sleep"):
+                res = cs.run_gemini_deep_research(
+                    prompt="Compare int8 PTQ vs QAT",
+                    options={"api_key": "fake-key", "workspace": self.workspace, "record_to_db": True},
+                    poll_interval=1,
+                    timeout=30,
+                )
+
+        self.assertEqual(res["status"], "COMPLETED")
+        self.assertIn("Verified int8 QAT", res["report"])
+        self.assertEqual(res["citations"][0]["url"], "https://ai.google.dev/edge")
+        self.assertEqual(calls[0][2]["agent_config"]["type"], "deep-research")
+        self.assertTrue(calls[1][1].endswith("/v1beta/interactions/v1_test123"))
+        self.assertIsNotNone(res.get("research_run_id"))
+        self.assertIsNone(res.get("output_file"))
+        saved = cs.get_research_run(self.workspace, res["research_run_id"])
+        self.assertIn("https://ai.google.dev/edge", saved["sources"])
+
+    def test_gemini_collaborative_planning_timeout_cancel_and_missing_key(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            unavail = cs.run_gemini_deep_research("topic")
+        self.assertEqual(unavail["status"], "UNAVAILABLE")
+        self.assertEqual(cs.normalize_interaction_id("interactions/v1_xyz"), "v1_xyz")
+
+        # Collaborative planning turn returning requires_action -> PLAN_READY
+        def fake_plan_req(method, url, api_key, payload=None, timeout=30):
+            if method == "POST":
+                self.assertTrue(payload["agent_config"]["collaborative_planning"])
+                self.assertEqual(payload["previous_interaction_id"], "v1_prev")
+                return {"id": "v1_plan", "status": "in_progress"}
+            return {
+                "id": "v1_plan",
+                "status": "requires_action",
+                "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Plan step 1"}]}],
+            }
+
+        with mock.patch("clearset.gemini_research._interactions_request", side_effect=fake_plan_req):
+            with mock.patch("clearset.gemini_research.time.sleep"):
+                plan_res = cs.run_gemini_deep_research(
+                    "Refine plan",
+                    collaborative_planning=True,
+                    options={"api_key": "fake-key", "previous_interaction_id": "v1_prev"},
+                )
+        self.assertEqual(plan_res["status"], "PLAN_READY")
+        self.assertEqual(plan_res["report"], "Plan step 1")
+
+        # Timeout triggers POST .../cancel
+        cancelled_urls = []
+
+        def fake_timeout_req(method, url, api_key, payload=None, timeout=30):
+            if method == "POST" and url.endswith("/cancel"):
+                cancelled_urls.append(url)
+                return {"status": "cancelled"}
+            if method == "POST":
+                return {"id": "v1_hang", "status": "in_progress"}
+            return {"id": "v1_hang", "status": "in_progress"}
+
+        with mock.patch("clearset.gemini_research._interactions_request", side_effect=fake_timeout_req):
+            with mock.patch("clearset.gemini_research.time.sleep"):
+                with mock.patch("clearset.gemini_research.time.time", side_effect=[0.0, 0.5, 99.0]):
+                    to_res = cs.run_gemini_deep_research(
+                        "Long query", timeout=10, options={"api_key": "fake-key"}
+                    )
+        self.assertEqual(to_res["status"], "TIMEOUT")
+        self.assertTrue(to_res["cancelled"])
+        self.assertTrue(any(u.endswith("/v1_hang/cancel") for u in cancelled_urls))
+
+    def test_research_store_context_swarm_packet_and_resume_compactness(self):
+        cs.init_turns_db(cs.get_turns_db_path(self.workspace))
+        cs.init_codebase_db(cs.get_codebase_db_path(self.workspace))
+        cs.map_codebase(self.workspace, incremental=False)
+
+        rec = cs.record_research_run(
+            workspace=self.workspace,
+            query="Gemini Interactions API schema",
+            summary="Use steps[] instead of removed outputs[] and cancel on timeout.",
+            backend="workflow",
+            details={
+                "findings": ["June 8 2026 removed outputs[]"],
+                "constraints": ["Do not use deep-research-pro-preview-12-2025 (shut down Oct 2026)"],
+                "sources": ["https://ai.google.dev/gemini-api/docs/interactions"],
+                "files": ["clearset/gemini_research.py"],
+            },
+        )
+        self.assertGreater(rec["run_id"], 0)
+        self.assertIsNotNone(rec["learning_id"])
+
+        runs = cs.list_research_runs(self.workspace, limit=5)
+        self.assertEqual(len(runs), 1)
+        self.assertIn("Do not use deep-research-pro-preview-12-2025", runs[0]["constraints"][0])
+
+        ctx = cs.gather_research_context(self.workspace, "litert", limit=5)
+        self.assertTrue(ctx["codebase_indexed"])
+        self.assertGreaterEqual(len(ctx["codebase_symbols"]), 1)
+        self.assertEqual(len(ctx["prior_research_runs"]), 1)
+
+        # Verify swarm-packet automatically inherits research_context
+        cs.swarm_dispatch(
+            workspace=self.workspace,
+            session_id="test-sess",
+            milestone="M007",
+            phase="01",
+            topology="scatter_gather",
+            tasks_data=[{"task_id": "t-1", "title": "Implement client", "role": "coder", "target_files": ["a.py"]}],
+        )
+        pkt = cs.fetch_swarm_packet_data(self.workspace, "t-1")
+        self.assertEqual(len(pkt["research_context"]), 1)
+        pkt_txt = format_swarm_packet_text(pkt)
+        self.assertIn("Verified Research Context", pkt_txt)
+        self.assertIn("Do not use deep-research-pro-preview-12-2025", pkt_txt)
+
+        # Verify RESUME HERE.md stays compact (1-line pointer only)
+        resume_file = cs.create_checkpoint(self.workspace, "M007", "01", "1.1", "Next")
+        resume_txt = resume_file.read_text(encoding="utf-8")
+        self.assertIn(f"cs-research show {rec['run_id']}", resume_txt)
+        self.assertNotIn("Do not use deep-research-pro-preview-12-2025", resume_txt)
+
+    def test_hn_algolia_and_new_mcp_tools(self):
+        fake_hn = json.dumps(
+            {
+                "hits": [
+                    {
+                        "objectID": "42001",
+                        "title": "SQLite FTS5 Hybrid Search Notes",
+                        "url": "https://example.com/fts5",
+                        "author": "pg",
+                        "points": 215,
+                        "num_comments": 88,
+                        "created_at": "2026-10-01T12:00:00Z",
+                    }
+                ]
+            }
+        ).encode("utf-8")
+
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp(fake_hn)):
+            hits = cs.search_hn("sqlite fts5", max_results=3)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["points"], 215)
+        self.assertEqual(hits[0]["hn_url"], "https://news.ycombinator.com/item?id=42001")
+
+        tool_names = {t["name"] for t in TOOLS}
+        for expected in ("cs_research_hn", "cs_research_context", "cs_research_record"):
+            self.assertIn(expected, tool_names)
+
+        rec_res = handle_tool_call(
+            "cs_research_record",
+            {
+                "workspace": str(self.workspace),
+                "query": "MCP test query",
+                "summary": "Compact summary",
+                "constraints": ["Avoid blocking calls"],
+            },
+        )
+        self.assertGreater(rec_res["run_id"], 0)
+        ctx_res = handle_tool_call(
+            "cs_research_context", {"workspace": str(self.workspace), "query": "MCP test"}
+        )
+        self.assertEqual(len(ctx_res["prior_research_runs"]), 1)
+
+    def test_deep_research_workflow_script_compiles_with_top_level_await(self):
+        wf_path = Path(__file__).resolve().parents[1] / "skills" / "cs-research" / "deep_research_workflow.py"
+        self.assertTrue(wf_path.exists())
+        src = wf_path.read_text(encoding="utf-8")
+        compile(src, str(wf_path), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        for token in ("with_budget", "BudgetExceeded", "parallel", "cs-research", "record"):
+            self.assertIn(token, src)
 
 
 if __name__ == "__main__":

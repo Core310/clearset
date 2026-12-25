@@ -227,7 +227,7 @@ Example `mcpServers` configuration:
 }
 ```
 
-Exposed MCP tools (`18` tools):
+Exposed MCP tools (`30` tools):
 - `cs_fetch_symbol` — Retrieve exact function or class signatures
 - `cs_fetch_outline` — Retrieve high-level file outline
 - `cs_fetch_slice` — Read an exact line range from a target file
@@ -241,11 +241,16 @@ Exposed MCP tools (`18` tools):
 - `cs_log_turn` — Record an execution, refactor, or fix action to `cs_turns.db`
 - `cs_research_arxiv` — Search arXiv Atom API and generate BibTeX entries
 - `cs_research_openalex` — Query OpenAlex citation-ranked works and reconstruct inverted abstracts
-- `cs_research_local` — Scan local workspace PDFs (`pdftotext`), Markdown notes, and BibTeX files
-- `cs_deep_research` — Run discovery-first literature synthesis or Gemini Deep Research (`deep-research-max-preview-04-2026`) and log to `cs_turns.db`
-- `cs_style_learn` — Record an explicit writing style preference into `~/.cs/style_memory.db`
+- `cs_research_hn` — Query zero-auth Hacker News Algolia API for practitioner discussions
+- `cs_research_local` — Scan local workspace `.cs/cs_docs.db`, PDFs (`pdftotext`), Markdown notes, and BibTeX files
+- `cs_research_context` — Collect pre-research workspace snapshot across docs, codebase AST, and prior research runs
+- `cs_research_record` — Persist ephemeral Deep Research summaries, constraints, and sources into `.cs/cs_turns.db`
+- `cs_deep_research` — Run local+OpenAlex+arXiv synthesis or zero-dep Gemini Interactions REST Deep Research (`deep-research-preview-04-2026` / `deep-research-max-preview-04-2026`)
+- `cs_style_learn` — Record an explicit writing style preference into global ClearSet style memory (`~/.cs/style_memory.db`)
 - `cs_style_prompt` — Retrieve domain-scoped learned rules, stylometric targets, and accepted excerpts
 - `cs_style_accept` — Learn style signals and revision rules from an accepted file or before/after diff
+- `cs_hub_resume`, `cs_hub_search`, `cs_hub_thread`, `cs_hub_keep`, `cs_hub_project` — Cross-workspace global context hub tools
+- `cs_docs_index`, `cs_docs_search`, `cs_docs_read`, `cs_docs_status` — Per-workspace document FTS5/hybrid retrieval tools
 
 Machine-readable JSON schema is available in [`clearset.manifest.json`](clearset.manifest.json), and the full operational manual is located in [`docs/GEMINI_SKILLS_BOOKLET.md`](docs/GEMINI_SKILLS_BOOKLET.md).
 
@@ -297,7 +302,7 @@ The repository includes 18 agent skills:
 | **`cs-audit`** | Deterministic code quality grader & AI stylometric gate | `cs audit <file> --verify` |
 | **`cs-notebook`**| Jupyter notebook execution & numerical alignment gate | `cs audit <notebook.ipynb> --verify` |
 | **`cs-stagger`** | Proof-of-work human commit timeline engine | `cs-stagger --plan` |
-| **`cs-research`** | Discovery-first academic literature & Gemini Deep Research engine | `cs-research deep "<query>"` |
+| **`cs-research`** | Multi-wave Deep Research workflow (`run_workflow`), HN/arXiv/OpenAlex & zero-dep Gemini Interactions REST | `cs-research context`, `cs-research history`, `cs-research gemini-api` |
 | **`cs-litert`** | Google AI Edge LiteRT conversion, quantization & Edge TPU NPU gate | `cs-gate "python3 scripts/verify_litert_int8.py"` |
 | **`cs-style`** | Global cross-workspace writing style memory & diff learner | `cs style prompt`, `cs style learn` |
 
@@ -305,7 +310,7 @@ The repository includes 18 agent skills:
 
 ## Testing
 
-Run the full unit test suite ($26$ tests across core engine, worktrees, rollback gates, deep research, and style memory) with Python standard library `unittest`:
+Run the full unit test suite ($50$ tests across core engine, worktrees, rollback gates, docs/vectors, continuity, deep research, and style memory) with Python standard library `unittest`:
 
 ```bash
 python3 -m unittest discover -s tests -v

@@ -6,7 +6,7 @@ import argparse
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 CS_DIR_NAME = ".cs"
 LEGACY_CTA_DIR_NAME = ".cta"
@@ -384,6 +384,8 @@ def fetch_swarm_packet_data(workspace: Path, task_id: str) -> Dict[str, Any]:
                 })
         c_conn.close()
 
+    from .research_store import get_swarm_research_context
+
     return {
         "task_id": task_id,
         "run_id": t_dict["run_id"],
@@ -394,7 +396,8 @@ def fetch_swarm_packet_data(workspace: Path, task_id: str) -> Dict[str, Any]:
         "target_symbols": target_symbols,
         "verification_cmd": t_dict["verification_cmd"],
         "messages": messages,
-        "symbol_snippets": symbol_snippets
+        "symbol_snippets": symbol_snippets,
+        "research_context": get_swarm_research_context(workspace, limit=2),
     }
 
 
@@ -505,6 +508,12 @@ def format_swarm_packet_text(data: Dict[str, Any]) -> str:
         out.append("\n#### Ground-Truth Symbols (from cs_codebase.db):")
         for s in data["symbol_snippets"]:
             out.append(f"- `{s['file']}` (L{s['line_start']}): {s['kind']} `{s['name']}` -> `{s['signature']}`")
+    if data.get("research_context"):
+        out.append("\n#### Verified Research Context (from cs_turns.db):")
+        for r in data["research_context"]:
+            out.append(f"- [run #{r['run_id']}] {r['query']}: {r['summary']}")
+            if r.get("constraints"):
+                out.append(f"  Constraints/Gotchas: {'; '.join(r['constraints'])}")
     return "\n".join(out)
 
 

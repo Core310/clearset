@@ -1,9 +1,8 @@
 """
 ClearSet (cs) Deep Research & Academic Literature Engine.
 Provides discovery-first literature retrieval (arXiv Atom API, OpenAlex REST API,
-local PDF/Markdown corpus extraction via pdftotext) and Google Gemini Deep Research
-Interactions API (deep-research-max-preview-04-2026 / deep-research-preview-04-2026)
-with automatic SQLite blackboard persistence in cs_turns.db.
+HN Algolia API, local PDF/Markdown/cs_docs.db corpus search), zero-dep Google Gemini
+Deep Research Interactions REST API, and SQLite blackboard persistence in cs_turns.db.
 """
 
 import argparse
@@ -12,19 +11,25 @@ import os
 import re
 import shutil
 import subprocess
-import time
+import sys
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .engine import get_turns_db_path, init_turns_db, log_learning_or_concern
+from .gemini_research import DEFAULT_GEMINI_AGENT, run_gemini_deep_research
+from .research_store import (
+    gather_research_context,
+    get_research_run,
+    list_research_runs,
+    record_research_run,
+    search_hn,
+)
 
 ARXIV_API_URL = "http://export.arxiv.org/api/query"
 OPENALEX_API_URL = "https://api.openalex.org/works"
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
-DEFAULT_GEMINI_AGENT = "deep-research-max-preview-04-2026"
 
 
 def _clean_whitespace(text: str) -> str:
@@ -233,51 +238,6 @@ def search_local_papers(workspace: Path, query: str, max_results: int = 10) -> L
     return matches[: int(max_results)]
 
 
-def _poll_gemini_interaction(
-    client: Any, interaction_id: str, agent: str, poll_interval: int, timeout: int
-) -> Dict[str, Any]:
-    start_ts = time.time()
-    while time.time() - start_ts < timeout:
-        current = client.interactions.get(id=interaction_id)
-        state = str(getattr(current, "status", "")).lower()
-        if state in {"completed", "succeeded", "done"}:
-            outputs = getattr(current, "outputs", []) or []
-            text_out = str(getattr(outputs[-1], "text", outputs[-1])) if outputs else ""
-            return {"status": "COMPLETED", "agent": agent, "interaction_id": interaction_id, "report": text_out}
-        if state in {"failed", "cancelled", "error"}:
-            return {"status": "FAILED", "agent": agent, "interaction_id": interaction_id, "reason": state}
-        time.sleep(max(1, int(poll_interval)))
-    return {"status": "TIMEOUT", "agent": agent, "interaction_id": interaction_id, "reason": "Timeout exceeded"}
-
-
-def run_gemini_deep_research(
-    prompt: str,
-    agent: str = DEFAULT_GEMINI_AGENT,
-    collaborative_planning: bool = False,
-    poll_interval: int = 10,
-    timeout: int = 600,
-) -> Dict[str, Any]:
-    """Execute an autonomous research task using the Google Gen AI SDK Interactions API."""
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not api_key:
-        return {"status": "UNAVAILABLE", "agent": agent, "reason": "GEMINI_API_KEY not set in environment."}
-    try:
-        from google import genai  # type: ignore
-    except ImportError as exc:
-        return {"status": "UNAVAILABLE", "agent": agent, "reason": f"google-genai not installed: {exc}"}
-
-    effective_prompt = (
-        f"Propose a structured research plan before synthesizing the cited report.\n\nTopic: {prompt}"
-        if collaborative_planning else prompt
-    )
-    try:
-        client = genai.Client(api_key=api_key)
-        interaction = client.interactions.create(input=effective_prompt, agent=agent, background=True)
-        return _poll_gemini_interaction(client, str(getattr(interaction, "id", "")), agent, poll_interval, timeout)
-    except Exception as exc:
-        return {"status": "ERROR", "agent": agent, "reason": str(exc)}
-
-
 def format_research_markdown(bundle: Dict[str, Any]) -> str:
     """Format a research discovery bundle into a cited Markdown literature synthesis."""
     lines = [
@@ -356,18 +316,25 @@ def run_local_deep_research(
         out_file.write_text(bundle["markdown"], encoding="utf-8")
         bundle["output_file"] = str(out_file)
     if record_to_db:
-        turns_db = get_turns_db_path(workspace)
-        if not turns_db.exists():
-            init_turns_db(turns_db)
-        bundle["logged_learning_id"] = log_learning_or_concern(
-            workspace=workspace,
-            session_id="cs-research",
-            kind="LEARNING",
-            category="deep-research",
-            title=f"Literature synthesis: {query[:80]}",
-            details=f"Query: {query} | Local: {len(local_hits)} | OpenAlex: {len(remote['openalex'])} | arXiv: {len(remote['arxiv'])}",
-            files=[item["file"] for item in local_hits[:5]],
+        summary = (
+            f"Local: {len(local_hits)} | OpenAlex: {len(remote['openalex'])} | arXiv: {len(remote['arxiv'])}"
         )
+        sources = [p["pdf_url"] for p in remote["arxiv"][:5] if p.get("pdf_url")] + [
+            w["doi"] or w["oa_url"] for w in remote["openalex"][:5] if w.get("doi") or w.get("oa_url")
+        ]
+        rec = record_research_run(
+            workspace=workspace,
+            query=query,
+            summary=summary,
+            backend="local-academic",
+            details={
+                "findings": [item["file"] for item in local_hits[:5]],
+                "sources": sources,
+                "files": [item["file"] for item in local_hits[:5]],
+            },
+        )
+        bundle["research_run_id"] = rec["run_id"]
+        bundle["logged_learning_id"] = rec["learning_id"]
     return bundle
 
 
@@ -377,10 +344,14 @@ def _build_parser() -> argparse.ArgumentParser:
     ws_parent.add_argument("--json", action="store_true", help="Output structured JSON")
     parser = argparse.ArgumentParser(prog="cs-research", parents=[ws_parent])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("arxiv", "openalex", "local"):
+    for name in ("arxiv", "openalex", "local", "context"):
         p = sub.add_parser(name, parents=[ws_parent])
         p.add_argument("query")
         p.add_argument("--limit", type=int, default=5)
+    p_hn = sub.add_parser("hn", parents=[ws_parent])
+    p_hn.add_argument("query")
+    p_hn.add_argument("--limit", type=int, default=5)
+    p_hn.add_argument("--by-date", action="store_true")
     p_deep = sub.add_parser("deep", parents=[ws_parent])
     p_deep.add_argument("query")
     p_deep.add_argument("--limit", type=int, default=5)
@@ -391,26 +362,97 @@ def _build_parser() -> argparse.ArgumentParser:
     p_gem.add_argument("prompt")
     p_gem.add_argument("--agent", default=DEFAULT_GEMINI_AGENT)
     p_gem.add_argument("--plan-first", action="store_true")
-    p_gem.add_argument("--timeout", type=int, default=600)
+    p_gem.add_argument("--continue-id", dest="previous_interaction_id")
+    p_gem.add_argument("--timeout", type=int, default=1200)
+    p_gem.add_argument("--output", "-o")
+    p_gem.add_argument("--no-db", action="store_true")
+    p_rec = sub.add_parser("record", parents=[ws_parent])
+    p_rec.add_argument("query", nargs="?", default="")
+    p_rec.add_argument("--summary", default="")
+    p_rec.add_argument("--backend", default="workflow")
+    p_rec.add_argument("--finding", action="append", default=[])
+    p_rec.add_argument("--constraint", action="append", default=[])
+    p_rec.add_argument("--source", action="append", default=[])
+    p_rec.add_argument("--file", dest="files", action="append", default=[])
+    p_rec.add_argument("--payload-json", help="JSON object with query, summary, findings, constraints, sources, files")
+    p_rec.add_argument("--stdin-json", action="store_true", help="Read record JSON payload from stdin")
+    p_rec.add_argument("--no-learning", action="store_true")
+    p_hist = sub.add_parser("history", parents=[ws_parent])
+    p_hist.add_argument("--limit", type=int, default=10)
+    p_show = sub.add_parser("show", parents=[ws_parent])
+    p_show.add_argument("run_id", type=int)
     return parser
+
+
+def _handle_record_cmd(workspace: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {}
+    if args.stdin_json:
+        payload = json.loads(sys.stdin.read() or "{}")
+    elif args.payload_json:
+        payload = json.loads(args.payload_json)
+    query = str(payload.get("query") or args.query or "").strip()
+    summary = str(payload.get("summary") or args.summary or "").strip()
+    if not query:
+        raise SystemExit("cs-research record requires a query argument or JSON 'query' field.")
+    details = {
+        "findings": payload.get("findings", args.finding),
+        "constraints": payload.get("constraints", args.constraint),
+        "sources": payload.get("sources", args.source),
+        "files": payload.get("files", args.files),
+        "log_learning": not args.no_learning,
+    }
+    return record_research_run(
+        workspace=workspace,
+        query=query,
+        summary=summary,
+        backend=str(payload.get("backend") or args.backend),
+        details=details,
+    )
+
+
+def _run_cli_deep(workspace: Path, args: argparse.Namespace) -> str:
+    bundle = run_local_deep_research(
+        workspace, args.query, args.limit, not args.no_arxiv, not args.no_openalex, args.output
+    )
+    return json.dumps(bundle, indent=2) if args.json else bundle["markdown"]
+
+
+def _run_cli_gemini(workspace: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    opts = {
+        "previous_interaction_id": args.previous_interaction_id,
+        "workspace": workspace,
+        "record_to_db": not args.no_db,
+        "output_path": args.output,
+    }
+    return run_gemini_deep_research(
+        args.prompt, args.agent, args.plan_first, timeout=args.timeout, options=opts
+    )
+
+
+def _run_cli_show(workspace: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    run = get_research_run(workspace, args.run_id)
+    return run if run is not None else {"error": f"Research run #{args.run_id} not found"}
+
+
+_CLI_HANDLERS = {
+    "arxiv": lambda ws, a: search_arxiv(a.query, max_results=a.limit),
+    "openalex": lambda ws, a: search_openalex(a.query, max_results=a.limit),
+    "hn": lambda ws, a: search_hn(a.query, max_results=a.limit, sort_by_date=a.by_date),
+    "local": lambda ws, a: search_local_papers(ws, a.query, max_results=a.limit),
+    "context": lambda ws, a: gather_research_context(ws, a.query, limit=a.limit),
+    "deep": _run_cli_deep,
+    "gemini-api": _run_cli_gemini,
+    "record": _handle_record_cmd,
+    "history": lambda ws, a: list_research_runs(ws, limit=a.limit),
+    "show": _run_cli_show,
+}
 
 
 def main() -> None:
     args = _build_parser().parse_args()
     workspace = Path(args.workspace).resolve()
-    if args.cmd == "arxiv":
-        print(json.dumps(search_arxiv(args.query, max_results=args.limit), indent=2))
-    elif args.cmd == "openalex":
-        print(json.dumps(search_openalex(args.query, max_results=args.limit), indent=2))
-    elif args.cmd == "local":
-        print(json.dumps(search_local_papers(workspace, args.query, max_results=args.limit), indent=2))
-    elif args.cmd == "deep":
-        bundle = run_local_deep_research(
-            workspace, args.query, args.limit, not args.no_arxiv, not args.no_openalex, args.output
-        )
-        print(json.dumps(bundle, indent=2) if args.json else bundle["markdown"])
-    elif args.cmd == "gemini-api":
-        print(json.dumps(run_gemini_deep_research(args.prompt, args.agent, args.plan_first, timeout=args.timeout), indent=2))
+    result = _CLI_HANDLERS[args.cmd](workspace, args)
+    print(result if isinstance(result, str) else json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

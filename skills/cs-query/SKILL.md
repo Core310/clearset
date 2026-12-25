@@ -33,6 +33,8 @@ The retrieval helper is located at:
   `cs-fetch callers <function_name>`
 - **Fetch Turn History**:
   `cs-fetch turns --limit 5`
+- **Inspect Recorded Deep Research Run**:
+  `cs-research show <run_id>` (or `cs-research history`)
 - **Fetch File Line Slice**:
   `cs-fetch slice <file_path> <start_line> <end_line>`
 </cli_commands>

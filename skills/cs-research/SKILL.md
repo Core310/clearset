@@ -1,45 +1,81 @@
 ---
 name: cs-research
-description: Discovery-first academic literature engine and Gemini Deep Research agent (deep-research-max-preview-04-2026). Synthesizes local PDFs/notes, OpenAlex citation graphs, and arXiv BibTeX preprints into SQLite blackboard state (cs_turns.db).
+description: Autonomous multi-wave Deep Research engine for ClearSet (Antigravity run_workflow parallel web/Reddit/HN/docs/academic agents + zero-dep Gemini Interactions REST API). Synthesizes ephemeral chat briefings, persists structured runs into cs_turns.db, and feeds directly into cs-planner and cs-swarm.
 ---
 
-# ClearSet Deep Research & Academic Literature Skill (cs-research)
+# ClearSet Deep Research Skill (cs-research)
 
-Execute discovery-first academic literature retrieval and multi-step research synthesis using ClearSet (`cs-research` CLI and `cs-mcp` tools).
+Execute autonomous multi-wave deep research grounded in the active ClearSet workspace, then seamlessly transition into ClearSet spec planning, user discussion, and `/cs-swarm` implementation.
 
-## 1. Dual-Backend Architecture
+## 1. Hybrid Architecture
 
-- **Discovery**: Queries local workspace PDFs (via `pdftotext`), Markdown notes, OpenAlex REST API (`abstract_inverted_index` reconstruction and citation counts), and arXiv Atom XML API (structured metadata and BibTeX generation) with zero third-party Python dependencies.
-- **Autonomous**: Invokes Google Gen AI SDK Interactions API (`deep-research-max-preview-04-2026` or `deep-research-preview-04-2026`) in background polling mode when `GEMINI_API_KEY` is configured, supporting collaborative pre-planning before full synthesis.
-- **Blackboard**: Logs all synthesized literature findings directly into `.cs/cs_turns.db` (`learnings_concerns` table with `category='deep-research'`) so parallel `/cs-swarm` workers can retrieve verified citations without re-running web queries.
+- Native Antigravity Multi-Wave Workflow (default, zero extra API key): runs `skills/cs-research/deep_research_workflow.py` via `run_workflow`. Inspects ClearSet workspace state (`cs-research context`), plans `$2$`-`$6$` disjoint tracks scaled to complexity, fans out parallel `flash` workers across web, Reddit (`site:reddit.com`), HN Algolia (`cs-research hn`), official docs, arXiv, OpenAlex, and local `.cs/cs_docs.db`, runs a Wave 2 verification/gap-fill pass, and synthesizes a single unified cited briefing.
+- Zero-Dep Gemini Interactions REST API (optional, requires `GEMINI_API_KEY`): pure-`urllib` client for `POST /v1beta/interactions` and `GET /v1beta/interactions/{id}` supporting `deep-research-preview-04-2026` (default) and `deep-research-max-preview-04-2026`, `steps[]` + inline citation extraction, multi-turn `collaborative_planning` via `previous_interaction_id`, and automatic timeout cancellation.
+- Ephemeral-in-Chat + SQLite Persistence: reports stay ephemeral in chat (no markdown clutter written to disk unless `--output` is requested) while structured findings, negative constraints ("why not X"), and verified sources persist in `.cs/cs_turns.db` (`research_runs` table + compact `$1$`-line `learnings_concerns` row so `RESUME HERE.md` never bloats).
 
-## 2. CLI Commands
+## 2. End-to-End ClearSet Workflow (Research -> Plan -> Discuss -> Swarm)
+
+1. Run Deep Research autonomously via `run_workflow`:
+   ```python
+   run_workflow(
+       ScriptPath="/home/arika/.gemini/config/skills/cs-research/deep_research_workflow.py",
+       Description="ClearSet Deep Research: <topic>",
+       Args={
+           "query": "<topic or engineering question>",
+           "workspace": "<workspace_path>",
+           "mode": "engineering",  # or "literature" | "general"
+       },
+   )
+   ```
+   (Use `cs-research gemini-api "<prompt>"` instead when the user explicitly asks for Google's Gemini Interactions Deep Research backend and `GEMINI_API_KEY` is configured.)
+2. Present the ephemeral cited synthesis in chat and note the recorded `research_runs` ID (`cs-research show <id>`).
+3. If the task is an engineering/build request:
+   - Transition directly to `/cs-planner`: draft `MILESTONE -> Phases -> Tasks` referencing real symbols from `cs-fetch context` and grounded in the new research run's pinned versions and negative constraints.
+   - Discuss key assumptions, tradeoffs, and edge cases with the user and wait for confirmation (unless autonomous execution was authorized).
+   - Dispatch implementation via `/cs-swarm` (`cs swarm-dispatch`): workers running `cs-fetch swarm-packet <task_id>` automatically receive compact `research_context` (summary + constraints/gotchas) from `.cs/cs_turns.db` without re-running web queries.
+
+## 3. CLI Commands (`cs-research`)
 
 ```bash
-# Combined discovery-first synthesis (local corpus + OpenAlex + arXiv) logged to cs_turns.db
-cs-research deep "2D CNN adversarial facial cloaking Edge TPU" --limit 5 --workspace .
+# Pre-research workspace snapshot (cs_docs.db + cs_codebase.db + prior research_runs)
+cs-research context "websocket reconnect backoff" --workspace .
 
-# Write cited Markdown report with BibTeX block to file
-cs-research deep "quantization-aware training int8 adversarial transferability" --output docs/lit_review.md
+# Record an ephemeral synthesis into .cs/cs_turns.db (research_runs + 1-line learning)
+cs-research record "websocket backoff" --summary "Use decorrelated jitter..." --constraint "Avoid fixed intervals" --source "https://..."
 
-# Query individual academic sources as structured JSON
+# Inspect saved research runs across sessions or after /clear
+cs-research history --limit 10
+cs-research show 1
+
+# Zero-auth source discovery (returns structured JSON)
+cs-research hn "sqlite fts5 hybrid search" --limit 5
 cs-research arxiv "adversarial patch quantization" --limit 5
 cs-research openalex "mobile NPU neural network quantization" --limit 5
 cs-research local "AHardwareBuffer" --workspace ~/D/media/courses/thesis
 
-# Run Google Gemini Deep Research Interactions API (requires GEMINI_API_KEY)
-cs-research gemini-api "Compare int8 PTQ vs QAT degradation on depthwise separable 2D CNN generators" --plan-first
+# Single-pass local + OpenAlex + arXiv academic bundle
+cs-research deep "2D CNN adversarial facial cloaking Edge TPU" --limit 5 --workspace .
+
+# Zero-dep Gemini Interactions REST API (requires GEMINI_API_KEY)
+cs-research gemini-api "Compare int8 PTQ vs QAT degradation" --agent deep-research-preview-04-2026
+cs-research gemini-api "Compare int8 PTQ vs QAT degradation" --plan-first
+cs-research gemini-api "Approve and execute plan" --continue-id "<interaction_id>"
 ```
 
-## 3. MCP Tools (cs-mcp)
+## 4. MCP Tools (`cs-mcp`)
 
-- **cs_research_local**: Scans workspace `papers/`, Markdown notes, and PDF headers/pages for matching keywords.
-- **cs_research_openalex**: Queries OpenAlex works endpoint for citation-ranked papers, DOIs, and reconstructed abstracts.
-- **cs_research_arxiv**: Queries arXiv Atom API and returns structured preprints with ready-to-cite BibTeX entries.
-- **cs_deep_research**: Runs end-to-end multi-source synthesis (`use_gemini_api=false` for local+OpenAlex+arXiv, or `use_gemini_api=true` for `deep-research-max-preview-04-2026`) and records a `LEARNING` row in `cs_turns.db`.
+- `cs_research_context`: Compact workspace snapshot across `.cs/cs_docs.db`, `.cs/cs_codebase.db`, and prior `research_runs`.
+- `cs_research_record`: Persist structured research summary, findings, negative constraints, and sources into `.cs/cs_turns.db`.
+- `cs_research_hn`: Query zero-auth Hacker News Algolia API for practitioner discussions.
+- `cs_research_local`: Search local workspace `.cs/cs_docs.db`, PDFs, Markdown notes, and BibTeX.
+- `cs_research_openalex`: Query OpenAlex works endpoint for citation-ranked literature.
+- `cs_research_arxiv`: Query arXiv Atom API and emit structured BibTeX entries.
+- `cs_deep_research`: Run local+OpenAlex+arXiv synthesis or zero-dep Gemini Interactions REST API (`use_gemini_api=true`).
 
-## 4. Swarm Divergent Research Protocol
+## 5. Integration With Other ClearSet Skills
 
-1. Dispatch a `divergent_research` swarm run via `cs swarm-dispatch --topology divergent_research`.
-2. Assign Worker $1$ to local corpus and PDF extraction (`cs-research local`), Worker $2$ to citation-weighted OpenAlex discovery (`cs-research openalex`), and Worker $3$ to recent arXiv preprints (`cs-research arxiv`).
-3. Post structured citation packets to the swarm bus (`cs swarm-post-msg --type CONTRACT`) and persist the merged synthesis via `cs-research deep --output`.
+- `cs-planner`: Pulls `cs-research history` / `cs-research show <id>` before writing specs so negative constraints and pinned versions shape tasks.
+- `cs-swarm`: `cs-fetch swarm-packet <task_id>` automatically includes compact `research_context` from the latest `research_runs` rows.
+- `cs-query`: `cs-fetch turns` surfaces the compact `$1$`-line `deep-research` learning pointer; `cs-research show <id>` loads full constraints and citations on demand.
+- `cs-clear` & `cs-resume`: `RESUME HERE.md` keeps only the compact `$1$`-line pointer (`<= 280` chars) so session resumes stay fast and lean.
+- `cs-docs`: `cs-research context` searches `.cs/cs_docs.db` automatically before dispatching web workers.

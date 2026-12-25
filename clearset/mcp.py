@@ -28,7 +28,11 @@ from clearset.fetch import (
 from clearset.sync import sync_codebase_state
 from clearset.gate import run_verification_gate
 from clearset.research import (
+    DEFAULT_GEMINI_AGENT,
+    gather_research_context,
+    record_research_run,
     search_arxiv,
+    search_hn,
     search_openalex,
     search_local_papers,
     run_local_deep_research,
@@ -243,14 +247,61 @@ TOOLS = [
         }
     },
     {
+        "name": "cs_research_hn",
+        "description": "Query zero-auth Hacker News Algolia API for practitioner discussions, links, and points.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search query for Hacker News stories"},
+                "limit": {"type": "integer", "description": "Max stories to return", "default": 5},
+                "sort_by_date": {"type": "boolean", "description": "Sort by newest instead of relevance", "default": False}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_research_context",
+        "description": "Collect a compact pre-research workspace snapshot across cs_docs.db, cs_codebase.db, and prior cs_turns.db research runs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Research topic or engineering question"},
+                "limit": {"type": "integer", "description": "Max items per local source", "default": 5},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "cs_research_record",
+        "description": "Persist an ephemeral Deep Research summary, key findings, negative constraints, and sources into .cs/cs_turns.db without writing workspace files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Research question"},
+                "summary": {"type": "string", "description": "Compact 1-2 sentence synthesis"},
+                "backend": {"type": "string", "description": "Research backend label", "default": "workflow"},
+                "findings": {"type": "array", "items": {"type": "string"}, "default": []},
+                "constraints": {"type": "array", "items": {"type": "string"}, "default": []},
+                "sources": {"type": "array", "items": {"type": "string"}, "default": []},
+                "files": {"type": "array", "items": {"type": "string"}, "default": []},
+                "workspace": {"type": "string", "description": "Optional workspace path", "default": "."}
+            },
+            "required": ["query", "summary"]
+        }
+    },
+    {
         "name": "cs_deep_research",
-        "description": "Execute discovery-first literature synthesis (local corpus + OpenAlex + arXiv or Gemini Deep Research API) and log to cs_turns.db.",
+        "description": "Execute discovery-first literature synthesis (local corpus + OpenAlex + arXiv) or zero-dep Gemini Interactions API Deep Research and log to cs_turns.db.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Research question or literature query"},
                 "limit": {"type": "integer", "description": "Max results per source", "default": 5},
-                "use_gemini_api": {"type": "boolean", "description": "Use Google Gen AI SDK Interactions API (deep-research-max-preview-04-2026) if GEMINI_API_KEY is set", "default": False},
+                "use_gemini_api": {"type": "boolean", "description": "Use zero-dep Gemini Interactions REST API if GEMINI_API_KEY is set", "default": False},
+                "agent": {"type": "string", "description": "Gemini Deep Research agent name (deep-research-preview-04-2026 or deep-research-max-preview-04-2026)", "default": "deep-research-preview-04-2026"},
+                "collaborative_planning": {"type": "boolean", "description": "Request interactive plan turn on Gemini Interactions API", "default": False},
+                "previous_interaction_id": {"type": "string", "description": "Prior interaction ID to refine or approve a plan"},
                 "include_arxiv": {"type": "boolean", "description": "Include arXiv API results", "default": True},
                 "include_openalex": {"type": "boolean", "description": "Include OpenAlex API results", "default": True},
                 "output_path": {"type": "string", "description": "Optional Markdown output file path"},
@@ -485,7 +536,18 @@ def _mcp_log_turn(workspace: Path, args: Dict[str, Any]) -> Dict[str, Any]:
 
 def _mcp_deep_research(workspace: Path, args: Dict[str, Any]) -> Any:
     if args.get("use_gemini_api"):
-        return run_gemini_deep_research(prompt=args["query"])
+        opts = {
+            "previous_interaction_id": args.get("previous_interaction_id"),
+            "workspace": workspace,
+            "record_to_db": True,
+            "output_path": args.get("output_path"),
+        }
+        return run_gemini_deep_research(
+            prompt=args["query"],
+            agent=args.get("agent") or DEFAULT_GEMINI_AGENT,
+            collaborative_planning=bool(args.get("collaborative_planning", False)),
+            options=opts,
+        )
     return run_local_deep_research(
         workspace=workspace,
         query=args["query"],
@@ -537,7 +599,23 @@ _TOOL_HANDLERS = {
     "cs_log_turn": _mcp_log_turn,
     "cs_research_arxiv": lambda ws, a: search_arxiv(a["query"], max_results=a.get("limit", 5)),
     "cs_research_openalex": lambda ws, a: search_openalex(a["query"], max_results=a.get("limit", 5)),
+    "cs_research_hn": lambda ws, a: search_hn(
+        a["query"], max_results=a.get("limit", 5), sort_by_date=bool(a.get("sort_by_date", False))
+    ),
     "cs_research_local": lambda ws, a: search_local_papers(ws, a["query"], max_results=a.get("limit", 10)),
+    "cs_research_context": lambda ws, a: gather_research_context(ws, a["query"], limit=a.get("limit", 5)),
+    "cs_research_record": lambda ws, a: record_research_run(
+        workspace=ws,
+        query=a["query"],
+        summary=a["summary"],
+        backend=a.get("backend", "workflow"),
+        details={
+            "findings": a.get("findings", []),
+            "constraints": a.get("constraints", []),
+            "sources": a.get("sources", []),
+            "files": a.get("files", []),
+        },
+    ),
     "cs_deep_research": _mcp_deep_research,
     "cs_style_learn": lambda ws, a: record_style_rule(
         rule_text=a["rule"],

@@ -44,6 +44,22 @@ from clearset.gate import run_verification_gate
 from clearset.hook import run_post_edit_hook, validate_file_syntax
 from clearset.audit import audit_document, evaluate_text, audit_code, audit_target, CodeAuditor
 from clearset.stagger import stagger_assignment, CommitStaggerEngine
+from clearset.gemini_research import (
+    DEFAULT_GEMINI_AGENT,
+    MAX_GEMINI_AGENT,
+    cancel_gemini_interaction,
+    extract_interaction_output,
+    normalize_interaction_id,
+    run_gemini_deep_research,
+)
+from clearset.research_store import (
+    gather_research_context,
+    get_research_run,
+    get_swarm_research_context,
+    list_research_runs,
+    record_research_run,
+    search_hn,
+)
 from clearset.research import (
     parse_arxiv_atom_xml,
     search_arxiv,
@@ -51,7 +67,6 @@ from clearset.research import (
     parse_openalex_response,
     search_openalex,
     search_local_papers,
-    run_gemini_deep_research,
     run_local_deep_research,
     format_research_markdown,
 )
@@ -117,12 +132,23 @@ __all__ = [
     "infer_domain",
     "forget_style_rule",
     # Research & Academic Discovery
+    "DEFAULT_GEMINI_AGENT",
+    "MAX_GEMINI_AGENT",
+    "cancel_gemini_interaction",
+    "extract_interaction_output",
+    "gather_research_context",
+    "get_research_run",
+    "get_swarm_research_context",
+    "list_research_runs",
+    "normalize_interaction_id",
     "parse_arxiv_atom_xml",
     "search_arxiv",
+    "search_hn",
     "reconstruct_openalex_abstract",
     "parse_openalex_response",
     "search_openalex",
     "search_local_papers",
+    "record_research_run",
     "run_gemini_deep_research",
     "run_local_deep_research",
     "format_research_markdown",
