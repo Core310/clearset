@@ -435,7 +435,7 @@ class TestClearSetResearch(unittest.TestCase):
         self.assertTrue(wf_path.exists())
         src = wf_path.read_text(encoding="utf-8")
         compile(src, str(wf_path), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-        for token in ("with_budget", "BudgetExceeded", "parallel", "cs-research", "record"):
+        for token in ("with_budget", "BudgetExceeded", "parallel", "cs-research", "record", "startup", "thesis", "has_clearset"):
             self.assertIn(token, src)
 
 

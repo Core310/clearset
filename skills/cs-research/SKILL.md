@@ -1,6 +1,6 @@
 ---
 name: cs-research
-description: Autonomous multi-wave Deep Research engine for ClearSet (Antigravity run_workflow parallel web/Reddit/HN/docs/academic agents + zero-dep Gemini Interactions REST API). Synthesizes ephemeral chat briefings, persists structured runs into cs_turns.db, and feeds directly into cs-planner and cs-swarm.
+description: Autonomous multi-wave Deep Research engine (Antigravity run_workflow parallel web/Reddit/HN/docs/academic agents + zero-dep Gemini Interactions REST API). Proactively recommend or invoke whenever the user asks for deep research, thesis/literature reviews, paper/dataset/training feasibility (e.g., francis), startup/market/competitor analysis, or multi-source technical tradeoffs—works both inside and outside ClearSet repos, keeps briefings ephemeral in chat, persists structured runs into cs_turns.db when initialized, and feeds into cs-planner and cs-swarm.
 ---
 
 # ClearSet Deep Research Skill (cs-research)
@@ -9,9 +9,9 @@ Execute autonomous multi-wave deep research grounded in the active ClearSet work
 
 ## 1. Hybrid Architecture
 
-- Native Antigravity Multi-Wave Workflow (default, zero extra API key): runs `skills/cs-research/deep_research_workflow.py` via `run_workflow`. Inspects ClearSet workspace state (`cs-research context`), plans `$2$`-`$6$` disjoint tracks scaled to complexity, fans out parallel `flash` workers across web, Reddit (`site:reddit.com`), HN Algolia (`cs-research hn`), official docs, arXiv, OpenAlex, and local `.cs/cs_docs.db`, runs a Wave 2 verification/gap-fill pass, and synthesizes a single unified cited briefing.
+- Native Antigravity Multi-Wave Workflow (default, zero extra API key): runs `skills/cs-research/deep_research_workflow.py` via `run_workflow`. Supports four tailored modes (`engineering`, `literature`/`thesis`, `startup`, `general`): inspects local workspace state when initialized (`cs-research context`), plans `$2$`-`$6$` disjoint tracks scaled to complexity, fans out parallel `flash` workers across web, Reddit (`site:reddit.com`), HN Algolia (`cs-research hn`), official docs, arXiv, OpenAlex, and local `.cs/cs_docs.db`, runs a Wave 2 verification/gap-fill pass, and synthesizes a single unified cited briefing.
 - Zero-Dep Gemini Interactions REST API (optional, requires `GEMINI_API_KEY`): pure-`urllib` client for `POST /v1beta/interactions` and `GET /v1beta/interactions/{id}` supporting `deep-research-preview-04-2026` (default) and `deep-research-max-preview-04-2026`, `steps[]` + inline citation extraction, multi-turn `collaborative_planning` via `previous_interaction_id`, and automatic timeout cancellation.
-- Ephemeral-in-Chat + SQLite Persistence: reports stay ephemeral in chat (no markdown clutter written to disk unless `--output` is requested) while structured findings, negative constraints ("why not X"), and verified sources persist in `.cs/cs_turns.db` (`research_runs` table + compact `$1$`-line `learnings_concerns` row so `RESUME HERE.md` never bloats).
+- Ephemeral-in-Chat + Clean Workspace Persistence: reports stay ephemeral in chat (no markdown clutter written to disk unless `--output` is requested). With `record_to_db="auto"` (default), structured findings, negative constraints ("why not X"), and verified sources persist into `.cs/cs_turns.db` (`research_runs` table + compact `$1$`-line `learnings_concerns` row so `RESUME HERE.md` never bloats) whenever `.cs/` or `.cta/` exists, without creating `.cs/` in casual uninitialized folders unless `record_to_db=true` is explicitly passed.
 
 ## 2. End-to-End ClearSet Workflow (Research -> Plan -> Discuss -> Swarm)
 
@@ -23,7 +23,8 @@ Execute autonomous multi-wave deep research grounded in the active ClearSet work
        Args={
            "query": "<topic or engineering question>",
            "workspace": "<workspace_path>",
-           "mode": "engineering",  # or "literature" | "general"
+           "mode": "engineering",  # "engineering" | "literature" | "thesis" | "startup" | "general"
+           "record_to_db": "auto",  # "auto" (only if .cs/.cta exists) | True | False
        },
    )
    ```

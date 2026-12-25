@@ -11,18 +11,19 @@ Executes autonomous multi-wave research grounded in ClearSet workspace state:
 Expected Args dict:
   query (str, required): Research question or engineering topic
   workspace (str, optional): Target workspace path (defaults to primary workspace)
-  mode (str, optional): "engineering" (default) | "literature" | "general"
+  mode (str, optional): "engineering" (default) | "literature" | "thesis" | "startup" | "general"
   worker_model (str, optional): Model tier for parallel workers (default "flash")
   lead_model (str, optional): Model tier for planner/reviewer/writer (default "inherit")
   max_tracks (int, optional): Max Wave 1 parallel tracks (default 5)
   max_wave2 (int, optional): Max Wave 2 verification workers (default 3)
   max_seconds (int, optional): Wall-clock budget seconds (default 300)
   max_tokens (int, optional): Total token cap incl. cache reads (default 3000000)
-  record_to_db (bool, optional): Persist compact run to .cs/cs_turns.db (default True)
+  record_to_db (str|bool, optional): "auto" (default: persist only if .cs/ or .cta/ exists) | True | False
 """
 
 import json
 import subprocess
+from pathlib import Path
 
 query = str(args.get("query") or "").strip()
 if not query:
@@ -30,14 +31,51 @@ if not query:
 
 default_ws = str(WORKSPACES[0]) if WORKSPACES else "."
 workspace = str(args.get("workspace") or default_ws)
-mode = str(args.get("mode") or "engineering").strip().lower()
+raw_mode = str(args.get("mode") or "engineering").strip().lower()
+mode = "literature" if raw_mode == "thesis" else raw_mode
 worker_model = str(args.get("worker_model") or "flash")
 lead_model = str(args.get("lead_model") or "inherit")
 max_tracks = max(2, min(6, int(args.get("max_tracks", 5))))
 max_wave2 = max(0, min(4, int(args.get("max_wave2", 3))))
 max_seconds = max(60, int(args.get("max_seconds", 300)))
 max_tokens = int(args.get("max_tokens", 3_000_000))
-record_to_db = bool(args.get("record_to_db", True))
+
+ws_path = Path(workspace).resolve()
+has_clearset = (ws_path / ".cs").exists() or (ws_path / ".cta").exists()
+raw_record = args.get("record_to_db", "auto")
+if isinstance(raw_record, bool):
+    record_to_db = raw_record
+elif str(raw_record).strip().lower() in {"false", "0", "no", "off"}:
+    record_to_db = False
+elif str(raw_record).strip().lower() in {"true", "1", "yes", "on"}:
+    record_to_db = True
+else:
+    record_to_db = has_clearset
+
+MODE_GUIDANCE = {
+    "engineering": (
+        "Include: (a) official docs/primary specs/releases/changelogs, "
+        "(b) practitioner feedback via Reddit (site:reddit.com) and Hacker News (cs-research hn), "
+        "(c) failure modes/benchmarks/alternatives, and (d) local workspace codebase/docs checks."
+    ),
+    "literature": (
+        "Include: (a) local workspace PDFs/papers/notes via cs-research local / cs docs search, "
+        "(b) citation-ranked OpenAlex works (cs-research openalex) and recent arXiv preprints (cs-research arxiv), "
+        "(c) official codebases/datasets/benchmarks and reproducibility caveats, and "
+        "(d) practitioner/researcher feedback via Reddit/HN/GitHub issues on training or replication feasibility."
+    ),
+    "startup": (
+        "Include: (a) direct & adjacent competitor teardown (features, pricing pages, positioning, funding/traction), "
+        "(b) real buyer/user pain points and churn complaints via Reddit (site:reddit.com) and HN (cs-research hn), "
+        "(c) distribution/GTM channels, unit economics, and build-vs-buy moat risks, and "
+        "(d) regulatory, platform-dependency, or technical bottlenecks that kill similar startups."
+    ),
+    "general": (
+        "Include: (a) primary authoritative sources and current specs/data, "
+        "(b) real-world community/practitioner experience via Reddit (site:reddit.com) and HN, and "
+        "(c) counterarguments, edge cases, and failure modes."
+    ),
+}
 
 
 def _run_cs_research(cmd_args, stdin_payload=None):
@@ -209,17 +247,16 @@ async def execute_research(scope):
         "prior_runs": len(local_ctx.get("prior_research_runs", [])),
     }))
 
+    mode_rules = MODE_GUIDANCE.get(mode, MODE_GUIDANCE["general"])
     plan_prompt = (
         f"You are the ClearSet Deep Research Planner (READ-ONLY; do not edit files).\n"
         f"Query: {query}\n"
-        f"Mode: {mode}\n"
+        f"Mode: {mode} (raw={raw_mode}, clearset_initialized={has_clearset})\n"
         f"Max tracks allowed: {max_tracks}\n"
         f"Existing ClearSet workspace context:\n{json.dumps(local_ctx, indent=2)[:4000]}\n\n"
         f"Scale effort strictly to query complexity: 2 tracks for focused lookups, 3-4 for comparisons, "
-        f"4-{max_tracks} for complex architecture or multi-source topics. Ensure tracks are disjoint "
-        f"(no duplicate searches). For engineering topics, include: (a) official docs/primary specs/releases, "
-        f"(b) practitioner feedback via Reddit (site:reddit.com) and Hacker News (cs-research hn), "
-        f"(c) failure modes/benchmarks/alternatives, and (d) local workspace/academic checks if relevant.\n"
+        f"4-{max_tracks} for complex architecture, literature, or market topics. Ensure tracks are disjoint "
+        f"(no duplicate searches). Track guidance for mode '{mode}': {mode_rules}\n"
         f"Call finish with the structured research plan."
     )
     plan = await agent(plan_prompt, schema=PLAN_SCHEMA, role="Research Planner", type_name="self", model=lead_model)
