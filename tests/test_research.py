@@ -438,6 +438,17 @@ class TestClearSetResearch(unittest.TestCase):
         for token in ("with_budget", "BudgetExceeded", "parallel", "cs-research", "record", "startup", "thesis", "has_clearset"):
             self.assertIn(token, src)
 
+    def test_cli_preserves_leading_workspace_flag(self):
+        from clearset.research import _build_parser
+
+        parsed = _build_parser().parse_args(["--workspace", "/tmp/my_repo", "context", "yolo"])
+        self.assertEqual(parsed.workspace, "/tmp/my_repo")
+        self.assertEqual(parsed.cmd, "context")
+        parsed_rec = _build_parser().parse_args(["--workspace", "/tmp/my_repo", "record", "--stdin-json"])
+        self.assertEqual(parsed_rec.workspace, "/tmp/my_repo")
+        parsed_trailing = _build_parser().parse_args(["history", "--workspace", "/tmp/other_repo"])
+        self.assertEqual(parsed_trailing.workspace, "/tmp/other_repo")
+
 
 if __name__ == "__main__":
     unittest.main()

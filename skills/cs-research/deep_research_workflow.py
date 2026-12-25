@@ -14,10 +14,10 @@ Expected Args dict:
   mode (str, optional): "engineering" (default) | "literature" | "thesis" | "startup" | "general"
   worker_model (str, optional): Model tier for parallel workers (default "flash")
   lead_model (str, optional): Model tier for planner/reviewer/writer (default "inherit")
-  max_tracks (int, optional): Max Wave 1 parallel tracks (default 5)
-  max_wave2 (int, optional): Max Wave 2 verification workers (default 3)
-  max_seconds (int, optional): Wall-clock budget seconds (default 300)
-  max_tokens (int, optional): Total token cap incl. cache reads (default 3000000)
+  max_tracks (int, optional): Max Wave 1 parallel tracks (default 4)
+  max_wave2 (int, optional): Max Wave 2 verification workers (default 2)
+  max_seconds (int, optional): Wall-clock budget seconds (default 600)
+  max_tokens (int, optional): Total token cap incl. cache reads (default 12000000)
   record_to_db (str|bool, optional): "auto" (default: persist only if .cs/ or .cta/ exists) | True | False
 """
 
@@ -35,10 +35,10 @@ raw_mode = str(args.get("mode") or "engineering").strip().lower()
 mode = "literature" if raw_mode == "thesis" else raw_mode
 worker_model = str(args.get("worker_model") or "flash")
 lead_model = str(args.get("lead_model") or "inherit")
-max_tracks = max(2, min(6, int(args.get("max_tracks", 5))))
-max_wave2 = max(0, min(4, int(args.get("max_wave2", 3))))
-max_seconds = max(60, int(args.get("max_seconds", 300)))
-max_tokens = int(args.get("max_tokens", 3_000_000))
+max_tracks = max(2, min(6, int(args.get("max_tracks", 4))))
+max_wave2 = max(0, min(4, int(args.get("max_wave2", 2))))
+max_seconds = max(60, int(args.get("max_seconds", 600)))
+max_tokens = int(args.get("max_tokens", 12_000_000))
 
 ws_path = Path(workspace).resolve()
 has_clearset = (ws_path / ".cs").exists() or (ws_path / ".cta").exists()
@@ -194,7 +194,8 @@ async def _run_discovery_worker(track):
         f"changes against official docs, GitHub releases, or registries (PyPI/npm).\n"
         f"4. Compress aggressively: preserve verbatim version numbers, exact error codes, rejected approaches "
         f"('why not X'), contradictions, and concrete source URLs/paths; strip boilerplate.\n"
-        f"5. Call finish with the required JSON schema."
+        f"5. Budget discipline: run at most 4-5 targeted search/read tool calls, then immediately call finish "
+        f"with the required JSON schema (do not loop indefinitely)."
     )
     try:
         res = await agent(prompt, schema=WORKER_SCHEMA, role=track["role"][:32], type_name="self", model=worker_model)
@@ -214,7 +215,8 @@ async def _run_verify_worker(item):
         f"Verification gap ({item['id']}): {item['question']}\n"
         f"Primary target to verify against: {item['verification_target']}\n\n"
         f"Verify the exact facts, versions, breaking changes, or contradictions using search_web "
-        f"and/or local ClearSet read tools. Cite concrete primary URLs or workspace file paths and call finish."
+        f"and/or local ClearSet read tools (at most 3-4 targeted tool calls). Cite concrete primary URLs or "
+        f"workspace file paths and immediately call finish."
     )
     try:
         res = await agent(prompt, schema=WORKER_SCHEMA, role=item["role"][:32], type_name="self", model=worker_model)
